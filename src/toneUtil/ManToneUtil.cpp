@@ -200,17 +200,18 @@ namespace cpp_pinyin::v2
         if (pinyin.empty())
             return {};
 
-        const auto no_number_tone3 =
-            pinyin.size() > 1 && isToneNumber(pinyin.back()) ? pinyin.substr(0, pinyin.size() - 1) : pinyin;
+        if (!isToneNumber(pinyin.back()))
+            return pinyin;
+
+        const auto no_number_tone3 = pinyin.substr(0, pinyin.size() - 1);
         auto mark_index = rightMarkIndex(no_number_tone3);
         if (mark_index == -1)
             mark_index = static_cast<int>(no_number_tone3.size()) - 1;
 
         const std::u16string before = no_number_tone3.substr(0, static_cast<std::size_t>(mark_index) + 1);
         const std::u16string after = no_number_tone3.substr(static_cast<std::size_t>(mark_index) + 1);
-        const std::u16string number = pinyin.substr(pinyin.size() - 1);
 
-        return before + number + after;
+        return before + pinyin.back() + after;
     }
 
     std::u16string tone3ToTone(const std::u16string &pinyin) {

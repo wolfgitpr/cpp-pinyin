@@ -1,7 +1,10 @@
 #include <cpp-pinyin2/core/U16Str.h>
-#include <cstdint>
+#include "Utf8Conv.h"
 
+#include <cstdint>
 #include <string>
+#include <string_view>
+#include <vector>
 
 namespace cpp_pinyin::v2
 {
@@ -18,7 +21,7 @@ namespace cpp_pinyin::v2
         /// emitted entry count stays equal to the code-point count and positional
         /// alignment of the accuracy datasets is preserved. Decoding then RESUMES at
         /// the returned index instead of aborting the rest of the string.
-        std::size_t malformedEnd(const std::string &s, std::size_t i) noexcept {
+        std::size_t malformedEnd(std::string_view s, std::size_t i) noexcept {
             ++i;
             while (i < s.size() && isContinuationByte(static_cast<unsigned char>(s[i])))
                 ++i;
@@ -98,72 +101,105 @@ namespace cpp_pinyin::v2
         return utf8str;
     }
 
-    std::u16string utf8strToU16str(const std::string &utf8str) {
-        std::u16string u16str;
-        u16str.reserve(utf8str.size());
+    namespace
+    {
+        std::u16string decodeUtf8Impl(std::string_view utf8str, std::vector<size_t> *offsets, bool *wellFormed) {
+            std::u16string u16str;
+            u16str.reserve(utf8str.size());
+            if (wellFormed != nullptr)
+                *wellFormed = true;
+            if (offsets != nullptr)
+                offsets->reserve(utf8str.size());
+            const auto emit = [&](char16_t unit, size_t sourceOffset)
+            {
+                u16str.push_back(unit);
+                if (offsets != nullptr)
+                    offsets->push_back(sourceOffset);
+            };
 
-        // Total function: malformed input becomes U+FFFD, never an exception.
-        //
-        // Why this matters beyond not throwing: the engine emits exactly one result
-        // entry per input code point, and the accuracy datasets align positionally.
-        // Every branch below therefore consumes the whole malformed sequence and emits
-        // exactly ONE replacement character, so the entry count matches the number of
-        // code points a well-formed decoder would have produced. Rejected here:
-        // truncated sequences, bare continuation bytes, overlong encodings
-        // (0xC0/0xC1 leads, 0xE0 0x80.., 0xF0 0x80..), encoded surrogates
-        // (ED A0..BF ..), and code points above U+10FFFF.
-        size_t i = 0;
-        while (i < utf8str.size()) {
-            const unsigned char c = static_cast<unsigned char>(utf8str[i]);
+            // Total function: malformed input becomes U+FFFD, never an exception.
+            //
+            // Why this matters beyond not throwing: the engine emits exactly one result
+            // entry per input code point, and the accuracy datasets align positionally.
+            // Every branch below therefore consumes the whole malformed sequence and emits
+            // exactly ONE replacement character, so the entry count matches the number of
+            // code points a well-formed decoder would have produced. Rejected here:
+            // truncated sequences, bare continuation bytes, overlong encodings
+            // (0xC0/0xC1 leads, 0xE0 0x80.., 0xF0 0x80..), encoded surrogates
+            // (ED A0..BF ..), and code points above U+10FFFF.
+            size_t i = 0;
+            while (i < utf8str.size()) {
+                const size_t sourceOffset = i;
+                const unsigned char c = static_cast<unsigned char>(utf8str[i]);
 
-            if (c < 0x80) {  // 1-byte ASCII, including an embedded NUL
-                u16str.push_back(c);
-                ++i;
-            } else if (c < 0xE0) {
-                // 2-byte. c < 0xC2 would be an overlong encoding of a 1-byte value.
-                if (c < 0xC2 || i + 1 >= utf8str.size() ||
-                    !isContinuationByte(static_cast<unsigned char>(utf8str[i + 1]))) {
-                    i = malformedEnd(utf8str, i);
-                    u16str.push_back(kReplacement);
-                    continue;
+                if (c < 0x80) {  // 1-byte ASCII, including an embedded NUL
+                    emit(static_cast<char16_t>(c), sourceOffset);
+                    ++i;
+                } else if (c < 0xE0) {
+                    // 2-byte. c < 0xC2 would be an overlong encoding of a 1-byte value.
+                    if (c < 0xC2 || i + 1 >= utf8str.size() ||
+                        !isContinuationByte(static_cast<unsigned char>(utf8str[i + 1]))) {
+                        if (wellFormed != nullptr)
+                            *wellFormed = false;
+                        i = malformedEnd(utf8str, i);
+                        emit(kReplacement, sourceOffset);
+                        continue;
+                    }
+                    emit(static_cast<char16_t>(((c & 0x1F) << 6) | (static_cast<unsigned char>(utf8str[i + 1]) & 0x3F)),
+                         sourceOffset);
+                    i += 2;
+                } else if (c < 0xF0) {
+                    const bool truncated = i + 2 >= utf8str.size();
+                    const unsigned char b1 = truncated ? 0 : static_cast<unsigned char>(utf8str[i + 1]);
+                    const unsigned char b2 = truncated ? 0 : static_cast<unsigned char>(utf8str[i + 2]);
+                    // E0 80.. is overlong; ED A0..BF encodes a surrogate.
+                    if (truncated || isEncodedSurrogate(c, b1) || (c == 0xE0 && b1 < 0xA0) || !isContinuationByte(b1) ||
+                        !isContinuationByte(b2)) {
+                        if (wellFormed != nullptr)
+                            *wellFormed = false;
+                        i = malformedEnd(utf8str, i);
+                        emit(kReplacement, sourceOffset);
+                        continue;
+                    }
+                    emit(static_cast<char16_t>(((c & 0x0F) << 12) | ((b1 & 0x3F) << 6) | (b2 & 0x3F)), sourceOffset);
+                    i += 3;
+                } else {
+                    const bool truncated = i + 3 >= utf8str.size();
+                    const unsigned char b1 = truncated ? 0 : static_cast<unsigned char>(utf8str[i + 1]);
+                    const unsigned char b2 = truncated ? 0 : static_cast<unsigned char>(utf8str[i + 2]);
+                    const unsigned char b3 = truncated ? 0 : static_cast<unsigned char>(utf8str[i + 3]);
+                    // F0 80.. is overlong; above 0xF4 would exceed U+10FFFF.
+                    if (truncated || c > 0xF4 || (c == 0xF0 && b1 < 0x90) || (c == 0xF4 && b1 > 0x8F) ||
+                        !isContinuationByte(b1) || !isContinuationByte(b2) || !isContinuationByte(b3)) {
+                        if (wellFormed != nullptr)
+                            *wellFormed = false;
+                        i = malformedEnd(utf8str, i);
+                        emit(kReplacement, sourceOffset);
+                        continue;
+                    }
+                    const uint32_t codepoint =
+                        ((c & 0x07) << 18) | ((b1 & 0x3F) << 12) | ((b2 & 0x3F) << 6) | (b3 & 0x3F);
+                    const uint32_t v = codepoint - 0x10000;
+                    // Emitted as ONE surrogate pair, so downstream tokenization sees a
+                    // single character instead of two halves (C-16).
+                    emit(static_cast<char16_t>(0xD800 | (v >> 10)), sourceOffset);
+                    emit(static_cast<char16_t>(0xDC00 | (v & 0x3FF)), sourceOffset);
+                    i += 4;
                 }
-                u16str.push_back(((c & 0x1F) << 6) | (static_cast<unsigned char>(utf8str[i + 1]) & 0x3F));
-                i += 2;
-            } else if (c < 0xF0) {
-                const bool truncated = i + 2 >= utf8str.size();
-                const unsigned char b1 = truncated ? 0 : static_cast<unsigned char>(utf8str[i + 1]);
-                const unsigned char b2 = truncated ? 0 : static_cast<unsigned char>(utf8str[i + 2]);
-                // E0 80.. is overlong; ED A0..BF encodes a surrogate.
-                if (truncated || isEncodedSurrogate(c, b1) || (c == 0xE0 && b1 < 0xA0) || !isContinuationByte(b1) ||
-                    !isContinuationByte(b2)) {
-                    i = malformedEnd(utf8str, i);
-                    u16str.push_back(kReplacement);
-                    continue;
-                }
-                u16str.push_back(((c & 0x0F) << 12) | ((b1 & 0x3F) << 6) | (b2 & 0x3F));
-                i += 3;
-            } else {
-                const bool truncated = i + 3 >= utf8str.size();
-                const unsigned char b1 = truncated ? 0 : static_cast<unsigned char>(utf8str[i + 1]);
-                const unsigned char b2 = truncated ? 0 : static_cast<unsigned char>(utf8str[i + 2]);
-                const unsigned char b3 = truncated ? 0 : static_cast<unsigned char>(utf8str[i + 3]);
-                // F0 80.. is overlong; above 0xF4 would exceed U+10FFFF.
-                if (truncated || c > 0xF4 || (c == 0xF0 && b1 < 0x90) || (c == 0xF4 && b1 > 0x8F) ||
-                    !isContinuationByte(b1) || !isContinuationByte(b2) || !isContinuationByte(b3)) {
-                    i = malformedEnd(utf8str, i);
-                    u16str.push_back(kReplacement);
-                    continue;
-                }
-                const uint32_t codepoint = ((c & 0x07) << 18) | ((b1 & 0x3F) << 12) | ((b2 & 0x3F) << 6) | (b3 & 0x3F);
-                const uint32_t v = codepoint - 0x10000;
-                // Emitted as ONE surrogate pair, so downstream tokenization sees a
-                // single character instead of two halves (C-16).
-                u16str.push_back(static_cast<char16_t>(0xD800 | (v >> 10)));
-                u16str.push_back(static_cast<char16_t>(0xDC00 | (v & 0x3FF)));
-                i += 4;
             }
-        }
 
-        return u16str;
+            return u16str;
+        }
+    }  // namespace
+
+    std::u16string utf8strToU16str(const std::string &utf8str) { return decodeUtf8Impl(utf8str, nullptr, nullptr); }
+
+    std::u16string decodeUtf8WithOffsets(std::string_view utf8, std::vector<size_t> &unitOffsets) {
+        unitOffsets.clear();
+        return decodeUtf8Impl(utf8, &unitOffsets, nullptr);
+    }
+
+    std::u16string decodeUtf8Checked(std::string_view utf8, bool &wellFormed) {
+        return decodeUtf8Impl(utf8, nullptr, &wellFormed);
     }
 }  // namespace cpp_pinyin::v2

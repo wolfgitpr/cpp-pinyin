@@ -15,7 +15,8 @@ that way, and this file is where they live:
               frozen public-name list driving an ``is_same_v`` probe per name. An alias whose right-hand
               side names only standard-library types is the SAME type in both generations, so writing the
               wrong generation still compiles; the probe NAMES those aliases instead of asserting a count.
-  * ``v3``  : a v3-day tree (produced by the manual procedure in ``docs/UPGRADING_A_GENERATION.md``)
+  * ``v3``  : a v3-day tree (built by the generation rules in docs/STABILITY.md section 4.5 and
+              docs/CONTRACT.md section 1)
               configures, builds and passes ``ctest``. This tool does not produce that tree: the one-off
               migration machinery is deliberately not kept in the repository, so the tree is an input
               (``--v3-tree``) rather than something generated here.
@@ -370,7 +371,7 @@ def link_probes(root: Path, build: Path, authorised: bool, generator: str) -> in
 
 def v3_day_tree(root: Path, build: Path, v3_tree: Path | None, authorised: bool, generator: str) -> int:
     print("== v3: a v3-day tree configures, builds and passes ctest ==")
-    print("    the tree is an INPUT: produce it with the manual procedure in docs/UPGRADING_A_GENERATION.md")
+    print("    the tree is an INPUT: build it by docs/STABILITY.md section 4.5 and docs/CONTRACT.md section 1")
     print("    expect: configure 0, build 0, ctest 0")
     if v3_tree is None or not (v3_tree / "CMakeLists.txt").is_file():
         # Two different inputs wear the name "--v3-tree": a full clone rebuilt as generation N (which can

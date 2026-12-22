@@ -1,16 +1,7 @@
 #pragma once
 
-// Shared internals of the C API. The helpers used to live in an anonymous namespace, which a header
-// cannot keep (each including TU would get its own copy, breaking the ODR for the handle), so they are in
-// namespace cppp_detail and both halves of the C API pull the names in with `using namespace`.
-//
-// `struct cppp2_engine` stays OUTSIDE that namespace on purpose: include/cpp-pinyin2/ext/c_api.h typedefs
-// the opaque name, so the definition has to be the same global tag.
-
-// C ABI implementation -- see include/cpp-pinyin2/ext/c_api.h for the contract and the reasons behind
-// each rule, and `docs/DECISIONS.md` §2.1 for the incidents those rules came
-// from. Nothing here changes engine behaviour: every function is a marshalling wrapper around
-// `cpp_pinyin::v2::Engine`, and every allocation it hands out is released by the matching cppp2_*_free.
+// Shared C ABI marshalling helpers (namespace cppp_detail). struct cppp2_engine stays in the global namespace
+// because c_api.h forward-declares it there. See c_api.h and docs/CONTRACT.md for the public contract.
 
 #include <cpp-pinyin2/ext/c_api.h>
 
@@ -28,13 +19,8 @@
 #include <utility>
 #include <vector>
 
-// LAYOUT PINS for the three structs whose padding is now CLAIMED.
-//
-// `cppp2_error`, `cppp2_syllable` and `cppp2_segment` each carry a `reserved_0` sitting in what used to be the
-// compiler's hole. That buys one thing: a future field can be appended WITHOUT changing `sizeof`, so an older
-// consumer's array stride (`cppp2_segment *` + k * sizeof) keeps reading the right bytes. These asserts are
-// what makes that promise mechanical -- move a field, change a width, or reorder the tail and the build fails
-// here instead of in a C host that nobody recompiled.
+// Frozen output layouts: reserved_0 fields claim the compiler holes and are never reused in 2.x. Moving a field,
+// changing a width or reordering a tail must fail the build rather than break existing binaries.
 static_assert(offsetof(cppp2_error, detail) == 2 * sizeof(int32_t),
               "cppp2_error: `detail` must follow `code` + `reserved_0`");
 static_assert(offsetof(cppp2_syllable, reserved_0) == 3 * sizeof(void *) + 3 * sizeof(int32_t),
@@ -52,12 +38,8 @@ static_assert(sizeof(cppp2_segment) == 4 * sizeof(void *) + 2 * sizeof(int32_t) 
 namespace cppp_detail
 {
 
-    // Every string that crosses the boundary is allocated here and released by our own free
-    // functions, so a caller with a different CRT never frees our memory (rule 3).
-    // Overload for the alloc-free failure path: the C-string form
-    // exists so `cppp2_open`'s `fail()` never has to build a `std::string` to report a literal. The
-    // allocation below is `nothrow`, so a failed copy leaves NULL -- the documented "we do not own a
-    // message" outcome -- instead of throwing out of a `catch` handler.
+    // Allocate strings crossing the boundary with this library's allocator; never throw from error paths (a
+    // failed copy yields NULL).
     inline char *dup(const char *s) {
         if (s == nullptr)
             return nullptr;
@@ -75,12 +57,7 @@ namespace cppp_detail
         return p;
     }
 
-    // How much of the caller's struct its `struct_size` actually covers (rule 6). `struct_size == 0`
-    // means "my copy is exactly the declaration in c_api.h" -- c_api.h has said so all along and
-    // `cppp2_query_opts_init` (and tests/c_api_smoke.c) have always behaved that way. Normalising here is
-    // what makes the READ path agree with both: before 2026-10-18 a zeroed struct whose `style` the
-    // caller had filled was read as "no field at all", so the query silently rendered the dialect default
-    // instead of the style asked for, with no diagnostic anywhere (S9c's neighbourhood, a different bug).
+    // struct_size == 0 means the caller's copy is exactly this header's declaration.
 #define CPPP_DECLARED_SIZE(opts) ((opts)->struct_size == 0 ? sizeof(cppp2_query_opts) : (opts)->struct_size)
 
     // Reads only the fields the caller's `struct_size` says exist (rule 6).
@@ -102,20 +79,14 @@ namespace cppp_detail
             cfg.vToU = (opts->v_to_u != 0);
         if (CPPP_HAS_FIELD(opts, mark_neutral_as_5))
             cfg.markNeutralAs5 = (opts->mark_neutral_as_5 != 0);
-        // APPENDED field (S9a-2): a caller whose struct ends before it declared no opinion, and the
-        // default -- do not build the structure -- is what such a caller has always got.
+        // A caller whose declared prefix ends before include_reading keeps the default (false).
         if (CPPP_HAS_FIELD(opts, include_reading))
             cfg.includeReading = (opts->include_reading != 0);
         return cfg;
     }
 
-    // Characters that separate one syllable from another on every surface this library writes: the
-    // dictionary tables' own separators (`:` in word.txt, `,` in the phrase tables) and the ones a
-    // caller types between syllables (whitespace, `-`, `'`, `/`). No syllable's own spelling contains
-    // one, which is what makes "is this ONE syllable?" decidable without a parser (plan A2): a
-    // `cppp2_syllable` carrying one is a multi-syllable string in the wrong field, and
-    // cppp2_render_syllable reports CPPP2_ERR_INVALID_ARG instead of splitting it (splitting is the
-    // kernel's job, never the binding's).
+    // Syllable separators: whitespace, comma, colon, hyphen, apostrophe and slash. None can occur inside one
+    // syllable's spelling, so their presence identifies a multi-syllable string for render_syllable to refuse.
     inline bool hasSeparator(const char *s) {
         for (; s != nullptr && *s != '\0'; ++s) {
             switch (*s) {
@@ -123,6 +94,8 @@ namespace cppp_detail
             case '\t':
             case '\r':
             case '\n':
+            case '\v':
+            case '\f':
             case ',':
             case ':':
             case '-':
@@ -136,36 +109,21 @@ namespace cppp_detail
         return false;
     }
 
-    // CPPP_HAS_FIELD stays defined on purpose: cppp2_query_opts_init() below gates its *writes* with
-    // the same rule the read path uses. It is #undef'd right after that function.
-
-    // Deep copy of a C++ Result into the C layout (S9a-2: the element is `cppp2_segment`, the structure is
-    // `cppp2_syllable`). Returns nullptr (freeing what it built) when an allocation fails, so a partially
-    // built result never escapes.
-    //
-    // `includeReading` is the CALLER's switch, not inferred from the result: the C++ face leaves
-    // `Segment::reading` default-constructed when nobody asked for it, so a builder that guessed "the
-    // structure is empty, so the caller did not want it" could not tell that from a row the engine
-    // genuinely could not describe. The rule it implements: a non-failed span gets exactly one syllable
-    // when the caller asked for the structure; a failed span never gets one.
-    // What a query result OWNS, in one object. The public struct stays exactly as the
-    // header declares it -- `const char *` fields a caller reads and never frees -- but those fields are now
-    // views into `strings` / `segments` / `syllables` / `candidates` here, and ONE deletion releases all of it.
-    // Before this, the releaser walked the result and freed every string through `const_cast<char *>`; the cast
-    // was the only place ownership was written down, which is what made it look like a mistake.
+    // One owner block per result. Public char pointers are views into moved rows or auxiliary arrays and are
+    // all released by one deletion. pub must remain first (checked below) so its address recovers the owner.
     //
     struct ResultOwner {
         // `pub` is FIRST: the pointer handed to C is this block's address, so the releaser recovers the owner
         // with one reinterpret_cast. The static_assert below pins the order -- it is load-bearing, not style.
         cppp2_result pub{};
-        std::vector<std::string> strings;
+        // The engine's rows are moved into the owner and kept alive there; every public char pointer
+        // views a string inside one of these rows (or an override below), so nothing is copied twice.
+        cpp_pinyin::v2::Result rows;
         std::vector<cppp2_segment> segments;
-        std::vector<std::vector<cppp2_syllable>> syllables;
-        std::vector<std::vector<const char *>> candidates;
-        // One slot per segment for the ONLY in-place mutation the C face has: `cppp2_apply_tone_sandhi`
-        // re-renders a span and repoints `segments[i].rendered`. Sized once, at build, so a write never
-        // reallocates the vector and never invalidates a pointer already handed out.
+        std::vector<cppp2_syllable> syllables;
+        std::vector<const char *> candidatePtrs;
         std::vector<std::string> renderedOverrides;
+        explicit ResultOwner(cpp_pinyin::v2::Result &&input) : rows(std::move(input)) {}
     };
 
     /// The owner block a public result pointer addresses (its FIRST member). One function, so the invariant is
@@ -173,72 +131,49 @@ namespace cppp_detail
     inline ResultOwner *ownerOf(cppp2_result *result) noexcept { return reinterpret_cast<ResultOwner *>(result); }
     static_assert(offsetof(ResultOwner, pub) == 0, "cppp2_result_free recovers the owner by address");
 
-    // How many strings a result will own, so the vector can be reserved EXACTLY once: a reallocation would move
-    // the buffers every `c_str()` already handed out points into.
-    inline size_t count_strings(const cpp_pinyin::v2::Result &r, bool includeReading) {
-        size_t total = 0;
-        for (const auto &segment : r) {
-            total += 2;  // text + rendered
-            if (includeReading && segment.failure_kind == cpp_pinyin::v2::Code::Ok)
-                total += 3;  // initial + fin + spelling
-            total += segment.candidates.size();  // candidates are copied for failed spans too
-        }
-        return total;
-    }
-
-    inline cppp2_result *make_result(const cpp_pinyin::v2::Result &r, bool includeReading) {
-        // Held by a `unique_ptr` and released at the single success return: `nothrow` covers only the
-        // allocation of the OWNER, and every `reserve`/`resize`/`emplace_back` below can still throw. That throw
-        // unwinds into `cppp2_query`'s `catch (...)` -- which never sees this pointer -- so a raw `new` here
-        // leaked the owner plus everything already reserved (found by the 2026-10-22 performance audit).
-        auto ownerHolder = std::unique_ptr<ResultOwner>(new (std::nothrow) ResultOwner());
+    inline cppp2_result *make_result(cpp_pinyin::v2::Result &&r, bool includeReading) {
+        // includeReading is the caller's switch, never inferred from empty data. A non-failed span gets one
+        // syllable when requested; a failed span never does. Moved rows keep their string buffers stable.
+        auto ownerHolder = std::unique_ptr<ResultOwner>(new (std::nothrow) ResultOwner(std::move(r)));
         ResultOwner *owner = ownerHolder.get();
         if (owner == nullptr)
             return nullptr;
-        // Reserve before anything is handed out: `c_str()` pointers must survive every push_back.
-        owner->strings.reserve(count_strings(r, includeReading));
-        owner->segments.resize(r.size());
-        owner->syllables.resize(r.size());
-        owner->candidates.resize(r.size());
-        owner->renderedOverrides.resize(r.size());
-        owner->pub.count = r.size();
+        const size_t count = owner->rows.size();
+        owner->segments.resize(count);
+        size_t candidateTotal = 0;
+        for (const auto &row : owner->rows)
+            candidateTotal += row.candidates.size();
+        owner->candidatePtrs.reserve(candidateTotal);
+        owner->pub.count = count;
         owner->pub.segments = owner->segments.empty() ? nullptr : owner->segments.data();
 
-        for (size_t i = 0; i < r.size(); ++i) {
-            const cpp_pinyin::v2::Segment &s = r[i];
+        for (size_t i = 0; i < count; ++i) {
+            cpp_pinyin::v2::Segment &s = owner->rows[i];
             cppp2_segment &slot = owner->segments[i];
-            owner->strings.emplace_back(s.text);
-            slot.text = owner->strings.back().c_str();
-            owner->strings.emplace_back(s.rendered);
-            slot.rendered = owner->strings.back().c_str();
+            slot.text = s.text.c_str();
+            slot.rendered = s.rendered.c_str();
             slot.failure_kind = static_cast<int32_t>(s.failure_kind);
 
-            // The rule the switch carries: a non-failed span gets exactly one syllable when the caller asked for
-            // the structure, and a failed span never gets one.
             if (includeReading && s.failure_kind == cpp_pinyin::v2::Code::Ok) {
-                owner->syllables[i].resize(1);
-                cppp2_syllable &data = owner->syllables[i][0];
-                owner->strings.emplace_back(s.reading.initial);
-                data.initial = owner->strings.back().c_str();
-                owner->strings.emplace_back(s.reading.fin);
-                data.fin = owner->strings.back().c_str();
-                owner->strings.emplace_back(s.reading.spelling);
-                data.spelling = owner->strings.back().c_str();
+                if (owner->syllables.empty())
+                    owner->syllables.resize(count);
+                cppp2_syllable &data = owner->syllables[i];
+                data.initial = s.reading.initial.c_str();
+                data.fin = s.reading.fin.c_str();
+                data.spelling = s.reading.spelling.c_str();
                 data.tone = s.reading.tone;
                 data.tone_kind = static_cast<int32_t>(s.reading.tone_kind);
                 data.source = static_cast<int32_t>(s.reading.source);
-                slot.syllables = owner->syllables[i].data();
+                slot.syllables = &data;
                 slot.syllable_count = 1;
             }
 
             if (s.candidates.empty())
                 continue;
-            owner->candidates[i].resize(s.candidates.size());
-            for (size_t j = 0; j < s.candidates.size(); ++j) {
-                owner->strings.emplace_back(s.candidates[j]);
-                owner->candidates[i][j] = owner->strings.back().c_str();
-            }
-            slot.candidates = owner->candidates[i].data();
+            const size_t first = owner->candidatePtrs.size();
+            for (const auto &candidate : s.candidates)
+                owner->candidatePtrs.push_back(candidate.c_str());
+            slot.candidates = owner->candidatePtrs.data() + first;
             slot.candidate_count = s.candidates.size();
         }
         return &ownerHolder.release()->pub;
@@ -274,19 +209,11 @@ namespace cppp_detail
 
 // ---------------------------------------------------------------------------- handle ---
 
-// The handle owns exactly one engine. It used to carry a second member -- the message explaining why
-// the engine was unusable -- which was ALWAYS an empty string (the constructor below passed
-// `std::string()` and nothing ever wrote it), so `cppp_last_error` could not have reported anything
-// even if it had been kept. `cppp2_open` reports failures through its `err` out-parameter and publishes
-// no handle at all; N4b removed the accessor and this member with it.
+// A published handle owns exactly one engine; open failures are reported through err and publish no handle.
 struct cppp2_engine {
     cpp_pinyin::v2::Engine engine;
 };
 
-// The readiness guard every entry point that takes a handle asks first. `cppp2_open` refuses to publish
-// an unusable engine and nothing moves the engine out of a published handle, so no call in this
-// library can reach the false branch today -- and it is not a testable branch either: `cppp2_destroy`
-// deletes the handle, so using one afterwards is undefined behaviour rather than a state the tree can
-// construct. It stays because the alternative reading of `Dialect::id` (a resolve that produced an
-// empty id) would otherwise be answered with a query instead of CPPP2_ERR_NOT_READY.
+// Usability guard: published handles are never unusable, but a resolve yielding an empty id must still answer
+// CPPP2_ERR_NOT_READY rather than run a query.
 inline bool usable(const cppp2_engine *handle) { return handle != nullptr && !handle->engine.dialect().id.empty(); }

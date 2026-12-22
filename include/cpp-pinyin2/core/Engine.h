@@ -14,37 +14,27 @@ namespace cpp_pinyin::v2
 {
     class Registry;
 
-    /// Dialect-agnostic query facade: every dialect's operations, parameterized by a dialect description
-    /// instead of per-class (the `Mandarin` / `Cantonese` classes are no longer public). The dictionary
-    /// root is a constructor argument with no setter (FR-4.5 of docs/REQUIREMENTS.md), so objects with
-    /// different roots or dialects coexist in one process without interfering.
+    /// Dialect-agnostic query facade. The dictionary root is a constructor argument with no setter, so engines
+    /// with different roots or dialects coexist without interference.
     ///
-    /// THREADS: after construction completes, concurrent READ-only calls (`query` / `readings` /
-    /// `toSimplified` / `isPolyphonic`) are safe on a shared instance; `loadUserDict` /
-    /// `loadTraditionalDict` / `setDisambiguationCallback` write what readers touch and must not overlap a
-    /// read from another thread -- a data race that corrupts the heap.
+    /// THREADS: after construction, concurrent read-only calls (query/readings/toSimplified/isPolyphonic) are
+    /// safe on one instance. loadUserDict, loadTraditionalDict and setDisambiguationCallback mutate state and
+    /// must not overlap a read on another thread (that data race can corrupt the heap).
     ///
-    /// FAILURE: `open` answers with an `Outcome` carrying the kind of failure; the description
-    /// constructors cannot return anything, so a failed construction is reportable only through `open`, and
-    /// the public face has no `isReady()` / `lastError()` (those belong to the implementation).
-    ///
-    /// Every accessor stays safe on an engine that is not ready: `query`, `readings`, `toSimplified` and
-    /// the `load*` entries answer `Code::NotReady` rather than dereferencing anything; only `isPolyphonic`
-    /// (false) and `dialect()` (an empty id) have an empty value to return.
+    /// FAILURE: open returns an Outcome explaining construction failures. Constructors cannot, so an engine
+    /// built from an unusable description reports only through its accessors: query/readings/toSimplified/load*
+    /// return Code::NotReady, isPolyphonic returns false and dialect() has an empty id.
     class CPP_PINYIN2_EXPORT Engine {
     public:
-        /// Resolves `dialectId` through `registry` -- the CALLER's registry; there is no global one -- and
-        /// loads `dictRoot / subdir`, `subdir` being the dialect's `dictSubDir` (its `id` when empty). This is
-        /// the entry point that reports WHY it could not build an engine (`Error`'s two fields, one channel):
-        /// an id the registry does not know is an error and is NEVER resolved to another dialect -- the outcome
-        /// holds no value, `error().code` is `Code::NotReady`, `error().detail` is `"unknown dialect: " + dialectId`;
-        /// a dictionary that would not load is `Code::Load` with the files and the directory named in `detail`.
+        /// Resolve dialectId through the caller's registry (there is no global one) and load dictRoot/subdir,
+        /// where subdir is the dialect's dictSubDir (its id when empty). An unknown id is Code::NotReady with
+        /// detail "unknown dialect: <id>" and is never substituted; a failed dictionary is Code::Load with the
+        /// failing files named in detail.
         [[nodiscard]] static Outcome<Engine> open(const Registry &registry, const std::filesystem::path &dictRoot,
                                                   std::string_view dialectId);
 
-        /// Uses the description as given, without consulting the registry -- the path to take when
-        /// a caller wants a dialect that is not registered, or wants to be immune to later
-        /// registrations under the same id.
+        /// Use the description as given, without consulting a registry (for unregistered dialects or immunity
+        /// to later registrations under the same id).
         Engine(const Dialect &dialect, const std::filesystem::path &dictDir);
         Engine(const Dialect &dialect, const std::filesystem::path &dictDir, std::filesystem::path subdir);
 
@@ -55,98 +45,60 @@ namespace cpp_pinyin::v2
         Engine(Engine &&) noexcept;
         Engine &operator=(Engine &&) noexcept;
 
-
-        /// The description this engine was built from. Empty-id description when construction
-        /// failed or the object was moved from.
+        /// The description this engine was built from; empty-id when construction failed or after a move.
         [[nodiscard]] const Dialect &dialect() const;
 
-        /// The rows for `text`, or an error instead of them when this engine cannot answer: an
-        /// The rows for `text`, or an error when this engine cannot answer: a not-ready engine (an
-        /// unresolvable description, a moved-from object) answers `Code::NotReady` -- never an empty
-        /// result, which reads like a successful query that found nothing (docs/CONTRACT.md section 2).
-        /// Every other failure of a running engine stays in the value (`Segment::failure_kind`).
-        ///
-        /// TWO overloads, differing in the unit of input: a string is queried as text (converted and
-        /// segmented), a vector as a list of characters already split, so every element must be exactly one
-        /// character. `query({"x"})` is therefore ambiguous and g++ rejects it -- deliberately: "ni hao" is
-        /// ONE string but TWO invalid characters, so a braced list cannot pick a reading for you. Say which
-        /// you mean: `query("x")` for text, `query(std::vector<std::string>{"x"})` for a character list.
+        /// Rows for text (or an error when a not-ready/moved-from engine cannot answer: Code::NotReady, never
+        /// an empty successful result). Failures of a running engine stay in Segment::failure_kind.
+        /// The vector overload takes characters already split: each element must be exactly one character.
+        /// query("x") is text; query(std::vector<std::string>{"x"}) is a character list.
         [[nodiscard]] Outcome<Result> query(std::string_view text, const EngineConfig &cfg = {}) const;
         [[nodiscard]] Outcome<Result> query(const std::vector<std::string> &chars, const EngineConfig &cfg = {}) const;
         [[nodiscard]] Outcome<std::vector<std::string>> readings(std::string_view hanzi,
                                                                  const EngineConfig &cfg = {}) const;
 
-        /// Traditional -> simplified, one code point at a time. Fails with `Code::NotReady` when the
-        /// engine is moved-from or was built from a description that resolved to nothing -- the same
-        /// state the C face reports as `CPPP2_ERR_NOT_READY`, which this face could not say before
-        /// (2026-10-19: it answered an empty string, indistinguishable from "the input was empty").
+        /// Traditional -> simplified, first code point only. A moved-from or unusable engine returns
+        /// Code::NotReady (the C face's CPPP2_ERR_NOT_READY).
         [[nodiscard]] Outcome<std::string> toSimplified(std::string_view hanzi) const;
-        /// Whether `hanzi`'s **first character** starts a phrase in the corpus (occurs across phrases with
-        /// more than one reading) -- the AUTHORITY for the predicate; `docs/API_zh.md` / `docs/API_en.md`
-        /// point here rather than restate it. Test: `phrases.builtinStart || phrases.userStart` (EITHER layer
-        /// counts; checking only the built-in layer was a gate defect). Only the first character is examined
-        /// (the rest of `hanzi` is ignored); a moved-from engine answers `false`. It says "starts a phrase",
-        /// not "has several readings of its own" -- a single-reading character opening a phrase is `true` (C-13).
+        /// Whether the FIRST character of hanzi is marked as a possible phrase start by the dialect's lookup
+        /// gate (the built-in phrase map bit OR a phrase-key start from the user layer). This is the same
+        /// permissive gate the query window uses, not an exact "opens a phrase" test and not a reading count:
+        /// a single-reading character marked as a phrase start answers true, a mark can exist without a real
+        /// phrase, and characters that occur only later in phrases are not marked. The character is tested as
+        /// given (no traditional-to-simplified mapping here). A moved-from engine returns false.
         [[nodiscard]] bool isPolyphonic(std::string_view hanzi) const;
 
-        /// Load a user dictionary over the built-in one. Success carries nothing; a failure carries
-        /// `Code::NotReady` (moved-from / unusable engine) or `Code::Load` (the path was read but the
-        /// table did not load), with the library's own detail -- which the C face cannot deliver
-        /// (`cppp2_load_user_dict` has no `err` out-parameter).
+        /// Replace (clear=true) or merge a user dictionary over the built-in tables. Returns Code::NotReady for
+        /// a moved-from/unusable engine or Code::Load when the table is refused; a failed load leaves the
+        /// previous layer intact. Outcome carries the library's detail.
         [[nodiscard]] Outcome<void> loadUserDict(const std::filesystem::path &path, bool clear = true);
-        /// Same contract as `loadUserDict`, for the traditional/simplified table.
+        /// Same contract for the traditional/simplified table.
         [[nodiscard]] Outcome<void> loadTraditionalDict(const std::filesystem::path &path, bool clear = true);
-        /// Install the callback described on `DisambiguationCallback` (core/Types.h): it is asked
-        /// for a character with several readings, and is handed the raw text plus the character's
-        /// UTF-8 byte offset in it, so a caller can look at the surrounding text and answer.
-        /// Passing an empty function removes it. MUTATES engine state: see the class comment above.
-        ///
-        /// THREADS (contract, and the reason it is written here rather than only in docs/CONTRACT.md):
-        /// the callback runs on the CALLING thread, in place, and invocations from several threads are NOT
-        /// serialised -- two concurrent queries on one shared engine can be inside it at the same time. A
-        /// callback shared across threads must therefore be thread-safe itself and must not capture mutable
-        /// state that the queries both touch. Nothing here queues, copies or defers the call.
+        /// Install a disambiguation callback (see core/Types.h). It runs on the calling thread and invocations
+        /// are NOT serialised across concurrent queries, so a shared callback must be thread-safe and capture
+        /// no mutable state shared by those queries. Passing an empty function removes the callback. Mutates
+        /// engine state: see THREADS above.
         void setDisambiguationCallback(DisambiguationCallback callback);
 
     private:
-        /// Shared by `open` and the two description constructors. `dialect` is null when the id did
-        /// not resolve.
+        /// Shared by open and the description constructors; dialect is null when the id did not resolve.
         Engine(std::string_view dialectId, std::shared_ptr<const Dialect> dialect, const std::filesystem::path &dictDir,
                std::filesystem::path subdir);
 
-        /// Whether there is a usable engine underneath. False for a moved-from object AND for one
-        /// built from a description that resolved to nothing useful -- the same test the public
-        /// two-place face used to carry, kept private because the query paths need it.
         [[nodiscard]] bool usable() const noexcept;
-
-        /// The reason `usable()` is false: the inner engine message, or ours when there is no
-        /// inner engine at all. Returned rather than exposed.
         [[nodiscard]] const std::string &reason() const;
         class Impl;
         std::unique_ptr<Impl> impl_;
-        /// Why construction failed. Empty whenever `impl_` is set.
+        /// Why construction failed; empty whenever impl_ is set.
         std::string m_error;
-        /// How to classify that failure when `open` turns it into an `Outcome`. `Load` unless the
-        /// dictionary's manifest asks for a newer library (docs/CONTRACT.md section 2), which is the whole
-        /// point of the separate code: "upgrade the library" is actionable, "the data is broken" is not.
-        ///
-        /// SCOPE: produced by BOTH construction paths, exposed by only one -- `open` returns
-        /// `Outcome<Engine>`, while the description constructors cannot return anything, so a host using
-        /// them learns only `usable() == false` plus `reason()`. That is a property of the constructor
-        /// shape, not a missing wire: a public `failureCode()` would expose it and is deliberately NOT in
-        /// the frozen surface (`tests/abi/expected_public_members.txt`).
+        /// Classification used by open when construction failed. Load, unless the dictionary manifest requires
+        /// a newer library (then DictIncompatible). Description constructors expose this only via usable().
         Code m_errorCode = Code::Load;
     };
 
-    /// Where this build installed the dictionary tables -- the C++ face of `cppp2_dict_dir_candidate`,
-    /// with ONE implementation behind both spellings (a C++ host should not have to include the C header).
-    ///
-    /// Comes from the loaded module's own location plus the install-time relative path: never an
-    /// environment variable (the shells own that) and never a guess at the host executable's directory
-    /// (decisions D1/D2, docs/DECISIONS.md section 4.1). EMPTY when there is no usable anchor -- a static
-    /// build has none, because "this module" would resolve to the host executable, which D1 forbids.
-    /// Cached after the first call. Returns a COPY; the C spelling hands out a pointer into that cache
-    /// instead, because `const char *` is all that ABI can carry.
+    /// Install-time dictionary root derived from the loaded module's location (never an environment override or
+    /// host-executable guess; empty for static builds without an anchor). Cached after the first call; returns a
+    /// copy. The C entry cppp2_dict_dir_candidate returns a pointer into the same cache.
     [[nodiscard]] CPP_PINYIN2_EXPORT std::string dictDirCandidate();
 
 }  // namespace cpp_pinyin::v2

@@ -11,10 +11,9 @@ so they cannot drift apart.
 
 ## [2.0.0] — 2026-10-30
 
-> **2.0.0 已发布**，tag `v2.0.0`。
-> 下面这一节就是 2.0.0 的完整说明，**发布当天只做一件事：把本节标题改成 `## [2.0.0] - YYYY-MM-DD`**，
-> 不要在这一天之前写上一个日期（2026-10-16 曾提前写死过一天，属记录错误，2026-10-18 改回本形态）。
-> 发布清单（要发一版时该做什么的唯一落点）在 docs/RELEASE_CHECKLIST.md（原 PLUGIN 文档第 6.7.11 节）；本文件的版本标题是其中的**第 ⑦ 处版本投影**，**由 `tools/check_version_tokens.py` 的第 10 轴自动核对**（2026-10-20 起）。
+> **2.0.0 已发布**，tag `v2.0.0`。下面这一节就是 2.0.0 的完整说明；上面的标题就是已发布后的形态（方括号版本号加日期）。
+> 记录备注：发布准备期间（2026-10-16）曾提前写死过一天，属记录错误，2026-10-18 改回未发布的预发布形态；正式发布时按发布清单改为已发布形态并打上 tag `v2.0.0`。
+> 发布清单（要发一版时该做什么的唯一落点）在 docs/RELEASE_CHECKLIST.md（原 PLUGIN 文档第 6.7.11 节）；本文件的版本标题是其中的**第 ⑦ 处版本投影**，由 `tools/check_version_tokens.py` 的第 10 轴核对标题里的版本、第 11 轴核对已打 tag 后的已发布形态（2026-10-20 起）。
 
 Version 2.0.0 is a rewrite rather than a release with additions. It turns the library into something you
 instantiate, gives it a C ABI, and builds Python and C# shells on that ABI. The public C++ and C surfaces are
@@ -79,10 +78,11 @@ ones a 1.x user will notice.
   while `style=NORMAL` still answers `zhong guo`; Cantonese answers `nei5 hou2` for `你好`.
   A 1.x caller of the C++ facade sees no change here -- the facades already answered this way
   and the shells disagreed with them; the shells caught up, which changes their visible bytes.
-- **`isPolyphonic` means "starts a phrase", not "has several readings of its own".** A
-  single-reading character that opens a phrase answers `true`. The name invited the other
-  reading, so the meaning is now stated where the function is declared and pinned by the
-  conformance fixture rather than left to the reader.
+- **`isPolyphonic` is the permissive phrase-start lookup gate, not "has several readings of its own".**
+  It reports whether the first character is marked by the built-in phrase map or a user phrase-key start;
+  a single-reading character marked as a start answers `true`, while the predicate is not an exact
+  "opens a phrase" test and does not simplify traditional characters. The meaning is stated where the
+  function is declared and pinned by the conformance fixture and regression tests.
 - **`uAsV` is spelled `vToU` on every surface** -- C++ member, C field (`cppp2_query_opts.v_to_u`),
   conformance key and the Python shell's public keyword (`v_to_u`). The Python keyword is user
   code, so this is a rename that breaks callers rather than a cosmetic one.

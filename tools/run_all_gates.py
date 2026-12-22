@@ -70,7 +70,7 @@ GATES = [
      "a document states a number the tree does not measure"),
     ("check_gate_inventory", ["tools/check_gate_inventory.py",
                               ".tmp/mk-default-inventory.json",
-                              "--expect-total", "49", "--expect-slow", "4"], True,
+                              "--expect-total", "52", "--expect-slow", "4"], True,
      "a required gate is unregistered, unlabelled, or long without an excludable label"),
     ("check_comment_language", ["tools/check_comment_language.py"], False,
      "a comment line is Chinese-only, so a reader of the code cannot read it"),
@@ -118,7 +118,7 @@ GATES = [
     # NOTHING called it, so both had been verified once by hand and never again: a gate nobody invokes is a
     # claim. It configures and builds its own directory, which is what the build-tree flag says; measured at
     # ~30 s cold and ~2 s once warm. The g3/v3 sections stay manual on purpose -- they take a tree that this
-    # repository deliberately does not generate (docs/UPGRADING_A_GENERATION.md).
+    # repository deliberately does not generate (docs/STABILITY.md section 4.5, docs/CONTRACT.md section 1).
     ("verify_build_dependent", ["tools/verify_build_dependent.py", "--authorised"], True,
      "a generation guard stopped guarding: a root-style reference compiled, or a pre-rename C symbol "
      "linked, so either the rename is not in force or the tool's read-the-tree expectation is stale"),

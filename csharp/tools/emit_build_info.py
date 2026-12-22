@@ -13,8 +13,8 @@ WHAT THIS WRITES AND WHY IT IS GENERATED RATHER THAN WRITTEN BY HAND:
   actually built. ``DllImport`` needs a compile-time constant, which is why this is a C# source
   file and not an MSBuild property.
 
-Both files are gitignored, and the project fails to build without them, so a stale or missing copy
-cannot pass as current.
+Both files are gitignored and the project fails to build when they are missing. A stale copy still
+builds; only ``--check`` recomputes both files and rejects drift.
 
     python csharp/tools/emit_build_info.py --native <path to built library> [--commit <sha>]
     python csharp/tools/emit_build_info.py --check --native <path>      # CI: verify, do not write

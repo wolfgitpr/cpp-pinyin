@@ -177,6 +177,11 @@ def test_render_syllable_refuses_a_multi_syllable_structure(mandarin):
     with pytest.raises(InvalidArgumentError):
         mandarin.render_syllable(multi)
 
+    # A valid pair of halves does not make a multi-syllable spelling legitimate.
+    disguised = Syllable(initial="n", fin="i", tone=3, tone_kind=1, source=0, spelling="ni3 hao3")
+    with pytest.raises(InvalidArgumentError):
+        mandarin.render_syllable(disguised)
+
 
 def test_a_reading_the_projection_cannot_rebuild_still_renders(mandarin):
     """The identity field (``spelling``), seen from the shell.
@@ -307,6 +312,105 @@ def test_concurrent_reads_match_the_single_thread_baseline(mandarin):
         thread.join()
     assert len(runs) == 4
     assert all(run == baseline for run in runs)
+
+
+def test_close_waits_for_in_flight_calls_and_rejects_new_ones(mandarin):
+    """A borrowed handle keeps close() from destroying native state under an active call."""
+    closer_finished = threading.Event()
+
+    def close_in_background():
+        mandarin.close()
+        closer_finished.set()
+
+    with mandarin._borrow_handle():
+        closer = threading.Thread(target=close_in_background)
+        closer.start()
+        assert not closer_finished.wait(0.05), "close() returned while a native-call lease was active"
+        with pytest.raises(ValueError, match="closed"):
+            mandarin.query("你好")
+    closer.join(timeout=5)
+    assert not closer.is_alive()
+    assert closer_finished.is_set()
+    with pytest.raises(ValueError, match="closed"):
+        mandarin.readings("你")
+
+
+def test_close_from_the_leasing_thread_is_refused_without_waiting():
+    engine = Engine("mandarin")
+    with engine._borrow_handle():
+        with pytest.raises(RuntimeError, match="active native call"):
+            engine.close()
+    engine.close()
+    with pytest.raises(ValueError, match="closed"):
+        engine.query("你")
+
+
+def test_reentrant_close_from_option_conversion_does_not_deadlock():
+    from cpp_pinyin2 import Syllable
+
+    reading = Syllable(initial="n", fin="i", tone=3, tone_kind=1, source=0)
+    operations = [
+        ("query", lambda e, style: e.query("你好", style=style)),
+        ("tone_sandhi", lambda e, style: e.tone_sandhi("你好", style=style)),
+        ("readings", lambda e, style: e.readings("你", style=style)),
+        ("render_syllable", lambda e, style: e.render_syllable(reading, style=style)),
+        ("tone_convert", lambda e, style: e.tone_convert("ni3", style=style)),
+    ]
+    for name, call in operations:
+        engine = Engine("mandarin")
+
+        class ClosingStyle(int):
+            def __init__(self, value):
+                self._value = value
+
+            def __int__(self):
+                engine.close()
+                return self._value
+
+        errors = []
+
+        def invoke(call=call, engine=engine, style=ClosingStyle(0)):
+            try:
+                call(engine, style)
+            except Exception as exc:  # noqa: BLE001 - the test records the exact exception
+                errors.append(exc)
+
+        worker = threading.Thread(target=invoke, daemon=True)
+        worker.start()
+        worker.join(timeout=2)
+        assert not worker.is_alive(), f"{name}: close() during option conversion deadlocked"
+        assert len(errors) == 1, f"{name}: expected one closed-engine error, got {errors!r}"
+        assert isinstance(errors[0], ValueError) and "closed" in str(errors[0]), f"{name}: {errors[0]!r}"
+        with pytest.raises(ValueError, match="closed"):
+            engine.query("你")
+
+
+def test_close_racing_queries_only_raises_the_closed_error():
+    for _ in range(20):
+        engine = Engine("mandarin")
+        barrier = threading.Barrier(3)
+        failures = []
+
+        def reader():
+            barrier.wait()
+            for _ in range(5):
+                try:
+                    assert to_text(engine.query("你好", style=Style.TONE3)) == "ni3 hao3"
+                except ValueError as exc:
+                    if "closed" not in str(exc):
+                        failures.append(repr(exc))
+                except Exception as exc:  # noqa: BLE001 - the test records any unexpected native failure
+                    failures.append(repr(exc))
+
+        threads = [threading.Thread(target=reader) for _ in range(2)]
+        for thread in threads:
+            thread.start()
+        barrier.wait()
+        engine.close()
+        for thread in threads:
+            thread.join(timeout=5)
+            assert not thread.is_alive()
+        assert failures == []
 
 
 @pytest.mark.parametrize("bad", ["a\x00b", "\x00"])
@@ -475,6 +579,13 @@ def test_user_dict_key_longer_than_four_is_refused(mandarin, tmp_path):
     with pytest.raises(ValueError, match="MAX_USER_DICT_KEY"):
         mandarin.load_user_dict(bad)
 
+    # The library packs UTF-16 code units, not Unicode code points: three astral characters are
+    # three Python characters but six code units, which would be truncated by a 64-bit key.
+    astral = tmp_path / "astralkey.txt"
+    astral.write_text("\U00020000\U00020001\U00020002:yi1 er4 san1\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="UTF-16 code units"):
+        mandarin.load_user_dict(astral)
+
 
 def test_user_dict_that_does_not_exist_is_refused(mandarin, tmp_path):
     with pytest.raises(Exception, match="does not exist"):
@@ -535,6 +646,65 @@ def test_query_opts_init_respects_a_shrunk_struct_size():
         "v_to_u",
         "mark_neutral_as_5",
     ], offsets
+
+
+def test_shell_query_opts_match_native_init_for_every_option_bit():
+    """The shell writes QueryOpts directly; its bytes must equal native init plus the same assignments.
+
+    Pins the optimization in `_make_opts` against the library's own `cppp2_query_opts_init`, including
+    the reserved words and the default ``include_candidates=0`` the shell passes when not asked.
+    """
+    from cpp_pinyin2 import _ffi, _library, _make_opts
+
+    lib = _library()
+    size = ctypes.sizeof(_ffi.QueryOpts)
+    checked = 0
+    for style in (Style.DEFAULT, Style.TONE3):
+        for on_error in (OnError.DEFAULT, OnError.DROP):
+            for include_candidates in (False, True):
+                for v_to_u in (False, True):
+                    for mark_neutral_as_5 in (False, True):
+                        for include_reading in (False, True):
+                            expected = _ffi.QueryOpts()
+                            expected.struct_size = size
+                            lib.cppp2_query_opts_init(ctypes.byref(expected))
+                            expected.style = int(style)
+                            expected.on_error = int(on_error)
+                            expected.include_candidates = 1 if include_candidates else 0
+                            expected.v_to_u = 1 if v_to_u else 0
+                            expected.mark_neutral_as_5 = 1 if mark_neutral_as_5 else 0
+                            expected.include_reading = 1 if include_reading else 0
+
+                            actual = _make_opts(
+                                style,
+                                on_error=on_error,
+                                include_candidates=include_candidates,
+                                v_to_u=v_to_u,
+                                mark_neutral_as_5=mark_neutral_as_5,
+                                include_reading=include_reading,
+                            )
+                            assert bytes(actual) == bytes(expected)
+                            checked += 1
+    assert checked == 64
+
+
+def test_query_options_are_fresh_for_each_call(mandarin):
+    """Direct option construction must not leak candidates/reading/style into the next call."""
+    rich = mandarin.query(
+        "的",
+        style=Style.TONE3,
+        include_candidates=True,
+        include_reading=True,
+        mark_neutral_as_5=True,
+    )[0]
+    assert rich.rendered == "de5"
+    assert rich.candidates == ("de5", "di4", "di1", "di2")
+    assert len(rich.syllables) == 1
+
+    plain = mandarin.query("的", style=Style.TONE3)[0]
+    assert plain.rendered == "de"
+    assert plain.candidates == ()
+    assert plain.syllables == ()
 
 
 def test_version_matches_the_library():

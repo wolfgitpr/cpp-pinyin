@@ -325,11 +325,14 @@ int32_t cppp2_apply_tone_sandhi(const cppp2_engine *engine, cppp2_result *result
             const char *was = result->segments[i].rendered;
             if (was != nullptr && now == was)
                 continue;
-            // The result OWNS its strings in one block, so a replacement is written into
-            // that block's per-segment override slot instead of being `new`ed and the old pointer `delete[]`d:
-            // the old pointer is a `c_str()` VIEW into the owner, so deleting it was heap corruption waiting for
-            // the first caller to run the sandhi pass (`CppPinyinTests` aborted with 0xc0000374 when it did).
+            // The owner keeps a per-segment override slot instead of replacing the old pointer with a
+            // freshly `new`ed string: the old pointer is a VIEW into a string the owner destroys, so
+            // deleting it was heap corruption waiting for the first caller to run the sandhi pass
+            // (`CppPinyinTests` aborted with 0xc0000374 when it did). Allocate the slots only when a
+            // row actually changes; later calls reuse them so every published pointer stays valid.
             cppp_detail::ResultOwner *owner = cppp_detail::ownerOf(result);
+            if (owner->renderedOverrides.empty())
+                owner->renderedOverrides.resize(result->count);
             owner->renderedOverrides[i] = now;
             result->segments[i].rendered = owner->renderedOverrides[i].c_str();
         }

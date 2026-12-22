@@ -1,6 +1,6 @@
 // Tests for the dialect plugin path: `Dialect` + caller-owned `Registry` + `Engine::open`. Three pins:
-// (1) the built-in facades did not move -- `Mandarin`/`Cantonese` now forward to `Engine`, so these cases
-//     compare the two doors byte for byte on a small sample (candidates and the failed flag included); the
+// (1) the old Mandarin/Cantonese facade classes are gone; these cases compare built-in `Engine::open`
+//     against explicit style enumeration aliases byte for byte on a small sample (candidates included); the
 //     frozen corpus numbers would show such drift only after a full run, and only in aggregate.
 // (2) an out-of-repo dialect works: the probe dictionary is written into the temp directory (nothing
 //     third-language enters `data/dialects`), and its converter WRAPS every reading -- "output == input" cannot
@@ -201,9 +201,8 @@ TEST_CASE("Engine by id reproduces the built-in facades", "[engine][builtin]") {
 
     SECTION("vector and streaming overloads agree with the facades") {
         cpp_pinyin::v2::Engine facade = cpp_test::openDialect("mandarin", root);
-        // Both styles set explicitly on purpose: the two config types have DIFFERENT defaults
-        // (EngineConfig defaults to TONE, EngineConfig to 0), so comparing defaults would be
-        // comparing NORMAL against TONE and would fail for the wrong reason.
+        // Both are the same EngineConfig, but set TONE explicitly on both sides so the comparison
+        // tests the overload rather than relying on how the default-style sentinel is resolved.
         cpp_pinyin::v2::EngineConfig engine_cfg;
         engine_cfg.style = static_cast<int>(cpp_pinyin::v2::MandarinStyle::TONE);
         cpp_pinyin::v2::EngineConfig facade_cfg;
@@ -257,13 +256,38 @@ TEST_CASE("Engine reports an unknown dialect instead of falling back", "[engine]
     const auto loaded = engine.loadUserDict(root / "mandarin" / "user_dict.txt");
     CHECK_FALSE(loaded.has_value());
     CHECK(loaded.error().code == cpp_pinyin::v2::Code::NotReady);
-    // The sibling entry point has the same guard (src/Engine.cpp:259) and had no moved-from case:
+    // The sibling entry point (Engine::loadTraditionalDict) has the same guard and had no moved-from case:
     // every other accessor above was covered, which made this the one hole left in the matrix.
     const auto traditional = engine.loadTraditionalDict(root / "mandarin" / "trans_word.txt");
     CHECK_FALSE(traditional.has_value());
     CHECK(traditional.error().code == cpp_pinyin::v2::Code::NotReady);
     // Documented as a no-op with nobody underneath; it must not dereference the missing impl.
     engine.setDisambiguationCallback(cpp_pinyin::v2::DisambiguationCallback{});
+}
+
+TEST_CASE("a failed dictionary load never exposes the constructed dialect id", "[engine][failure]") {
+    const fs::path scratch = fs::temp_directory_path() / ("cpp-pinyin2-direct-fail-" + processTag());
+    std::error_code ec;
+    fs::remove_all(scratch, ec);
+    fs::create_directories(scratch / "mandarin", ec);
+    REQUIRE_FALSE(ec);
+    {
+        std::ofstream marker(scratch / "mandarin" / "format.txt", std::ios::binary | std::ios::trunc);
+        REQUIRE(marker.is_open());
+        marker << "2\n";
+    }
+
+    const cpp_pinyin::v2::Registry registry;
+    const auto description = registry.resolve("mandarin");
+    REQUIRE(description != nullptr);
+    cpp_pinyin::v2::Engine engine(*description, scratch);
+    CHECK(engine.dialect().id.empty());
+    const auto rows = engine.query(u8"你");
+    REQUIRE_FALSE(rows.has_value());
+    CHECK(rows.error().code == cpp_pinyin::v2::Code::NotReady);
+    CHECK_FALSE(engine.isPolyphonic(u8"你"));
+
+    fs::remove_all(scratch, ec);
 }
 
 TEST_CASE("a dialect description drives the engine end to end", "[engine][plugin]") {
@@ -569,52 +593,177 @@ TEST_CASE("instances do not share loaded user dictionaries", "[engine][isolation
     CHECK(b.query(u8"陟罚臧否", cfg).value().join() == before);
 }
 
-// N14: the second parameter of the callback is documented as an index into `text`, so that is the only
-// thing a caller can do with it: `text[position]`. It used to be the index of the character in the
-// HANZI sequence instead -- a different number as soon as anything between two hanzi does not become a
-// syllable (a space does not). The two parameters must therefore share ONE coordinate system: a UTF-8
-// byte offset into `text`. The text below has a space on purpose, and the cases below check the three
-// things a byte offset has to satisfy -- inside the string, on a character boundary, and pointing AT
-// the character the callback was asked about.
-TEST_CASE("The disambiguation callback indexes text in the units the text is given in", "[engine][callback]") {
+// N14: `position` is the UTF-8 byte offset in the caller's original text, including skipped whitespace
+// and malformed bytes before the character. The callback must always be able to slice its `hanzi` out
+// of the exact `text` view it received.
+TEST_CASE("The disambiguation callback indexes the caller's original UTF-8 bytes", "[engine][callback]") {
     cpp_pinyin::v2::Engine engine = cpp_test::mandarin();
-
-    // `行` is polyphonic, and `1` is neither a hanzi nor skippable, so it stays in `text` as its own
-    // token: the text is `行` (3 bytes) + `1` (1 byte) + `行` (3 bytes). The LAST character therefore
-    // has hanzi index 2 but byte offset 5, and no phrase window can resolve it -- nothing follows it --
-    // so it does reach the callback. (No whitespace is involved on purpose: whitespace is dropped from
-    // `text` itself, because the text handed to the callback is built from the KEPT tokens. The two
-    // numbers disagree from the second character on, which is the whole point.)
-    const std::string text = u8"行1行";
-
     std::vector<std::size_t> offsets;
     std::vector<std::string> asked;
+    std::vector<std::string> lastCandidates;
 
     engine.setDisambiguationCallback(
         [&](std::string_view t, std::size_t position, std::string_view hanzi,
-            const std::vector<std::string> &) -> std::string
+            const std::vector<std::string> &candidates) -> std::string
         {
             offsets.push_back(position);
             asked.emplace_back(hanzi);
-
-            INFO("text=" << t << " position=" << position << " hanzi=" << hanzi);
-            // 1. It is a legal index into the text it was handed ...
+            lastCandidates = candidates;
+            INFO("text.size=" << t.size() << " position=" << position << " hanzi=" << hanzi);
             REQUIRE(position < t.size());
-            // 2. ... and it is a character boundary, not the middle of a multi-byte character ...
-            REQUIRE((static_cast<unsigned char>(t[position]) & 0xC0) != 0x80);
-            // 3. ... and what it points at is the character the callback is being asked about.
-            //    `hanzi` is that character's own text, so its byte length is the length to compare.
-            CHECK(t.substr(position, hanzi.size()) == hanzi);
+            REQUIRE(t.substr(position, hanzi.size()) == hanzi);
             return {};
         });
 
-    const auto rows = engine.query(text, cpp_pinyin::v2::EngineConfig{});
-    REQUIRE(rows.has_value());
+    auto checkText = [&](const std::string &text, const std::vector<std::size_t> &expectedOffsets,
+                         const std::vector<std::string> &expectedAsked)
+    {
+        offsets.clear();
+        asked.clear();
+        const auto rows = engine.query(text, cpp_pinyin::v2::EngineConfig{});
+        REQUIRE(rows.has_value());
+        CHECK(offsets == expectedOffsets);
+        CHECK(asked == expectedAsked);
+    };
+    const std::vector<std::string> twoXing{u8"行", u8"行"};
+    const std::vector<std::string> oneXing{u8"行"};
 
-    // The callback has to have been reached, or the checks above were never executed and this case
-    // would pass while testing nothing.
-    REQUIRE_FALSE(offsets.empty());
-    CHECK(asked.size() == offsets.size());
+    SECTION("ASCII and Unicode whitespace count in the original byte offsets") {
+        checkText(u8" \t行1\u3000行 \n", {2, 9}, twoXing);
+    }
+    SECTION("an astral character plus skipped whitespace preserves the offset") {
+        checkText(std::string(u8"\U0001F600 行1行"), {5, 9}, twoXing);
+    }
+    SECTION("malformed UTF-8 before a hanzi is counted by its original bytes") {
+        // Build the malformed bytes at runtime so compiler escape handling cannot turn them into valid UTF-8:
+        // MSVC encoded "\x80" in the mixed u8 literal as the valid two-byte sequence C2 80 instead of a bare byte.
+        checkText(std::string(1, static_cast<char>(0xFF)) + u8"行1行", {1, 5}, twoXing);
+        checkText(std::string({static_cast<char>(0xF0), static_cast<char>(0x80), static_cast<char>(0x80),
+                               static_cast<char>(0x80)}) +
+                      u8"行",
+                  {4}, oneXing);
+        checkText(std::string(u8"行") + static_cast<char>(0x80) + u8"行", {0, 4}, twoXing);
+    }
+    SECTION("failed rows being dropped does not change callback coordinates") {
+        offsets.clear();
+        asked.clear();
+        cpp_pinyin::v2::EngineConfig cfg;
+        cfg.onError = cpp_pinyin::v2::ErrorHandling::Drop;
+        const auto rows = engine.query(u8" 行 x 行", cfg);
+        REQUIRE(rows.has_value());
+        CHECK(rows.value().size() == 2);
+        CHECK((offsets == std::vector<std::size_t>{1, 7}));
+        CHECK(asked == twoXing);
+    }
+    SECTION("a traditional hanzi is handed back as the original slice, while candidates use the simplified char") {
+        offsets.clear();
+        asked.clear();
+        lastCandidates.clear();
+        const auto rows = engine.query(u8"發", cpp_pinyin::v2::EngineConfig{});
+        REQUIRE(rows.has_value());
+        CHECK((offsets == std::vector<std::size_t>{0}));
+        CHECK((asked == std::vector<std::string>{u8"發"}));
+        const auto candidates = engine.readings(u8"发", cpp_pinyin::v2::EngineConfig{});
+        REQUIRE(candidates.has_value());
+        CHECK(lastCandidates == candidates.value());
+    }
+
+    SECTION("the pre-segmented overload measures the concatenated caller strings") {
+        offsets.clear();
+        asked.clear();
+        const auto rows =
+            engine.query(std::vector<std::string>{u8"行", " ", "1", u8"行"}, cpp_pinyin::v2::EngineConfig{});
+        REQUIRE(rows.has_value());
+        CHECK((offsets == std::vector<std::size_t>{0, 5}));
+        CHECK(asked == twoXing);
+
+        offsets.clear();
+        asked.clear();
+        const auto malformed =
+            engine.query(std::vector<std::string>{std::string("\xFF"), u8"行"}, cpp_pinyin::v2::EngineConfig{});
+        REQUIRE(malformed.has_value());
+        CHECK((offsets == std::vector<std::size_t>{1}));
+        CHECK(asked == oneXing);
+
+        for (const std::string &bad : {std::string("\xC0\xAF"), std::string("\xF0\x80\x80\x80")}) {
+            offsets.clear();
+            asked.clear();
+            const auto rowsWithBad =
+                engine.query(std::vector<std::string>{bad, u8"行"}, cpp_pinyin::v2::EngineConfig{});
+            REQUIRE(rowsWithBad.has_value());
+            CHECK((offsets == std::vector<std::size_t>{bad.size()}));
+            CHECK(asked == oneXing);
+        }
+
+        offsets.clear();
+        asked.clear();
+        const auto badBetween =
+            engine.query(std::vector<std::string>{u8"行", std::string("\x80"), u8"行"}, cpp_pinyin::v2::EngineConfig{});
+        REQUIRE(badBetween.has_value());
+        CHECK((offsets == std::vector<std::size_t>{0, 4}));
+        CHECK(asked == twoXing);
+    }
+}
+
+TEST_CASE("Phrase resolution runs before the disambiguation callback", "[engine][callback][phrase]") {
+    cpp_pinyin::v2::Engine engine = cpp_test::mandarin();
+    std::vector<std::string> asked;
+    engine.setDisambiguationCallback(
+        [&](std::string_view, std::size_t, std::string_view hanzi, const std::vector<std::string> &) -> std::string
+        {
+            asked.emplace_back(hanzi);
+            if (hanzi == u8"行")
+                return "CUSTOM";
+            return {};
+        });
+
+    cpp_pinyin::v2::EngineConfig cfg;
+    cfg.style = cpp_pinyin::v2::MandarinStyle::TONE3;
+
+    SECTION("a phrase settles every row without asking the callback") {
+        const auto bank = engine.query(u8"银行", cfg);
+        REQUIRE(bank.has_value());
+        CHECK(bank.value().join() == "yin2 hang2");
+        CHECK(asked.empty());
+
+        asked.clear();
+        const auto hair = engine.query(u8"发型", cfg);
+        REQUIRE(hair.has_value());
+        CHECK(hair.value().join() == "fa4 xing2");
+        CHECK(asked.empty());
+    }
+
+    SECTION("an unresolved multi-reading character reaches the callback once") {
+        cfg.includeReading = true;
+        const auto rows = engine.query(u8"行", cfg);
+        REQUIRE(rows.has_value());
+        REQUIRE(asked == std::vector<std::string>{u8"行"});
+        REQUIRE(rows.value().size() == 1);
+        CHECK(rows.value()[0].rendered == "CUSTOM");
+        CHECK(rows.value()[0].candidates.size() > 1);
+        CHECK(rows.value()[0].reading.spelling.empty());
+    }
+
+    SECTION("a single-reading character in a user phrase is not offered to the callback") {
+        const fs::path scratch = fs::temp_directory_path() / ("cpp-pinyin2-callback-" + processTag() + ".txt");
+        {
+            std::ofstream out(scratch, std::ios::binary | std::ios::trunc);
+            REQUIRE(out.is_open());
+            out << u8"一旦:yi2 dan4\n";
+        }
+        REQUIRE(engine.loadUserDict(scratch));
+        asked.clear();
+        const auto phrase = engine.query(u8"一旦", cfg);
+        REQUIRE(phrase.has_value());
+        CHECK(phrase.value().join() == "yi2 dan4");
+        CHECK(asked.empty());
+        const auto single = engine.query(u8"一", cfg);
+        REQUIRE(single.has_value());
+        CHECK(single.value().join() == "yi1");
+        CHECK(asked.empty());
+        std::error_code ec;
+        fs::remove(scratch, ec);
+    }
 }
 
 // N16: this overload's elements are characters (the parameter is `chars` in both declarations), and a
@@ -664,4 +813,31 @@ TEST_CASE("isPolyphonic counts a phrase start from the user layer too", "[engine
     CHECK(engine.isPolyphonic("\u4e00\u65e6") == engine.isPolyphonic("\u4e00"));
     std::error_code ec;
     fs::remove(scratch, ec);
+}
+
+TEST_CASE("isPolyphonic is the permissive phrase-start gate, not an exact phrase query", "[engine][n15]") {
+    const fs::path root = fs::current_path() / "dict";
+    const cpp_pinyin::v2::Registry registry;
+    const cpp_pinyin::v2::Engine engine = cpp_pinyin::v2::Engine::open(registry, root, "mandarin").value();
+
+    // 行 is marked as a phrase start; 银 opens 银行 in phrases_dict but is not in phrases_map, so the
+    // lookup gate says false even though the four-direction window still resolves 银行 (at cursor 行).
+    CHECK(engine.isPolyphonic(u8"行"));
+    CHECK_FALSE(engine.isPolyphonic(u8"银"));
+    // The predicate tests the character as given: traditional 發 is not simplified to 发 here, while
+    // query() normalizes characters before matching.
+    CHECK(engine.isPolyphonic(u8"发"));
+    CHECK_FALSE(engine.isPolyphonic(u8"發"));
+
+    cpp_pinyin::v2::EngineConfig cfg;
+    cfg.style = cpp_pinyin::v2::MandarinStyle::TONE3;
+    const auto simplifiedPhrase = engine.query(u8"银行", cfg).value();
+    REQUIRE(simplifiedPhrase.size() == 2);
+    CHECK(simplifiedPhrase[0].rendered == "yin2");
+    CHECK(simplifiedPhrase[1].rendered == "hang2");
+    const auto traditionalPhrase = engine.query(u8"銀行", cfg).value();
+    REQUIRE(traditionalPhrase.size() == 2);
+    CHECK(traditionalPhrase[0].rendered == "yin2");
+    CHECK(traditionalPhrase[1].rendered == "hang2");
+    CHECK(engine.query(u8"發", cfg).value()[0].rendered == "fa1");
 }

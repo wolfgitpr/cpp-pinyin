@@ -19,18 +19,22 @@ namespace cpp_pinyin::v2
     }  // namespace
 
     bool EngineImpl::loadUserDictLayer(const std::filesystem::path &path, bool clear) {
-        // Forwarding shell (P2 split #2, route A): the layer logic now lives in the dict layer. This
-        // supplies what belongs to the engine and must NOT live down there -- its dialect reading
-        // normalizer (a hardcoded Mandarin one used to mangle Cantonese user dictionaries) and its
-        // error slot.
-        const bool ok = detail::loadUserDictLayer(
-            m_phrases, path, clear,
-            [this](const std::u16string &pinyin) { return m_toneConverter.normalizeReading(pinyin); }, m_lastError);
-        // The rebuild's answer matters: a failed rebuild leaves the derived index disagreeing with
-        // the tables, so the load is a failure even when the layer itself accepted the file. The
-        // return value used to be discarded here, which let a half-built engine read as success.
-        const bool rebuilt = rebuildPhrases();
-        return ok && rebuilt;
+        auto previousUser = std::move(m_phrases.user);
+        decltype(m_phrases.user) candidate;
+        if (!clear)
+            candidate = previousUser;
+        const auto normalize = [this](const std::u16string &pinyin)
+        { return m_toneConverter.normalizeReading(pinyin); };
+        if (!detail::loadUserDictLayer(candidate, path, normalize)) {
+            m_phrases.user = std::move(previousUser);
+            return false;
+        }
+        m_phrases.user = std::move(candidate);
+        if (!rebuildPhrases()) {
+            m_phrases.user = std::move(previousUser);
+            return false;
+        }
+        return true;
     }
     bool EngineImpl::rebuildPhrases() {
         // Forwarding shell (P2 split #2, route A). toSimp() reads m_transTable, which stays in the
@@ -64,7 +68,14 @@ namespace cpp_pinyin::v2
     // Custom dictionaries
 
     bool EngineImpl::loadUserDict(const std::filesystem::path &path, bool clear) {
-        return loadUserDictLayer(path, clear);
+        const bool ok = loadUserDictLayer(path, clear);
+        if (!ok) {
+            if (m_ready || m_lastError.empty())
+                m_lastError = "failed to load user dict: " + path.string();
+        } else if (m_ready) {
+            m_lastError.clear();
+        }
+        return ok;
     }
 
 
@@ -142,28 +153,25 @@ namespace cpp_pinyin::v2
 
 
     bool EngineImpl::loadTraditionalDict(const std::filesystem::path &path, bool clear) {
-        // Load into a local and swap only on success (Q5): zeroing the live table first meant a failed
-        // load destroyed the traditional mapping while isReady() still said true, so every later
-        // conversion silently disagreed with the dictionary the caller had asked for.
         decltype(m_transTable) loaded = m_transTable;
         if (clear)
             loaded.fill(0);
         const bool ok = loadDict(path, loaded);
-        if (ok)
-            m_transTable = std::move(loaded);
-        // Rebuild AFTER the conversion table changed: the user-dict aliases are computed with
-        // toSimp(), so a stale table would leave them describing the OLD mapping -- the very C-04
-        // symptom silently returning -- and a second rebuild with a different table would add a new
-        // alias while the old one stayed behind. rebuildPhrases() re-derives the aliases from the
-        // user layer each time, so this keeps the alias set a pure function of (user layer, table).
-        // Its own return value is deliberately ignored here: it reports the built-in phrases_dict.txt
-        // load, and this function reports the traditional-table load through lastError() below.
-        if (ok)  // a failed load changed nothing, so nothing derived needs re-deriving (lesson of Q2)
-            rebuildPhrases();
-        // Same reporting rule as loadUserDictLayer: a failing explicit load must be visible
-        // through lastError() instead of only through the bool.
-        if (!ok && (clear || m_lastError.empty()))
-            m_lastError = "failed to load traditional dict: " + path.string();
-        return ok;
+        if (!ok) {
+            if (m_ready || m_lastError.empty())
+                m_lastError = "failed to load traditional dict: " + path.string();
+            return false;
+        }
+        auto previousTable = m_transTable;
+        m_transTable = std::move(loaded);
+        if (!rebuildPhrases()) {
+            m_transTable = std::move(previousTable);
+            if (m_ready || m_lastError.empty())
+                m_lastError = "failed to rebuild phrases after loading traditional dict: " + path.string();
+            return false;
+        }
+        if (m_ready)
+            m_lastError.clear();
+        return true;
     }
 }  // namespace cpp_pinyin::v2

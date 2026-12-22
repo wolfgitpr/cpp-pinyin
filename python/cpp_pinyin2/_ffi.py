@@ -139,8 +139,8 @@ class Syllable(ctypes.Structure):
     ``initial`` is "" for a zero-initial syllable; ``fin`` is the canonical final. The pair is a
     projection of the table reading, so it does not always rebuild the spelling the table stores --
     ``spelling`` is that spelling, verbatim, and is what ``cppp2_render_syllable`` renders when a
-    caller hands the structure back. No ``struct_size``: the library makes no cross-version
-    compatibility promise at all (rule 6 is deleted), so the layout is free to follow the header.
+    caller hands the structure back. No ``struct_size``: this output struct is frozen for 2.x and
+    never gains, reorders or resizes members.
     """
 
     _fields_ = [
@@ -157,10 +157,9 @@ class Syllable(ctypes.Structure):
 class Segment(ctypes.Structure):
     """``cppp2_segment``: one input span and what the engine read for it.
 
-    The field order is the header's. ``failure_kind`` used to be followed by four bytes of compiler
-    padding on a 64-bit host; that hole is now claimed by ``reserved_0`` (S9c), so a future field can
-    be appended without changing ``sizeof`` -- and an older consumer's array stride keeps working.
-    The order must still stay identical to c_api.h rather than merely "the same fields".
+    The field order is the header's frozen 2.x output layout. ``reserved_0`` claims the hole after
+    ``failure_kind`` that a 64-bit compiler would otherwise leave implicit (S9c); it is never an
+    option and never reused as a field. The order must stay identical to c_api.h.
 
     ``rendered`` is the ONE rendered string of this span (it equals ``text`` when the span
     failed). ``failure_kind`` is a status code -- numerically a ``cpp_pinyin2::v2::Code`` -- and
@@ -214,11 +213,15 @@ def take_detail(err: "Error", lib: ctypes.CDLL) -> str:
     Safe to call on success (``detail`` is NULL, nothing is freed, "" comes back), so a caller
     does not have to branch before it can clean up.
     """
-    detail = decode(err.detail)
-    if err.detail:
-        lib.cppp2_string_free(err.detail)
+    raw = err.detail
+    if not raw:
+        return ""
+    try:
+        data = ctypes.string_at(raw)
+    finally:
+        lib.cppp2_string_free(raw)
         err.detail = None
-    return detail
+    return data.decode("utf-8", errors="replace")
 
 
 # --- declarations -----------------------------------------------------------
@@ -254,8 +257,8 @@ class ToneSandhiOpts(ctypes.Structure):
         ("third_tone", ctypes.c_int32),
         ("bu", ctypes.c_int32),
         ("yi", ctypes.c_int32),
-        # Claims the trailing padding, as c_api.h:357-359 states: the three switches end at 20 while
-        # sizeof is 24, and an unpinned four-byte hole is where a later field would silently land.
+        # Claims the trailing padding as the cppp2_tone_sandhi_opts comment in c_api.h states: the
+        # three switches end at 20 while sizeof is 24; reserved_0 occupies that hole explicitly.
         ("reserved_0", ctypes.c_int32),
     ]
 

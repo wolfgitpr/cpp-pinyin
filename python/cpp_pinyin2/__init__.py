@@ -13,14 +13,16 @@ Invariants kept here (same section):
 * results are copied out before ``cppp2_result_free`` runs, in a ``finally``;
 * U+0000 in text or in a path is refused before crossing the boundary, because the C ABI
   takes NUL-terminated strings and would silently truncate;
-* only default (GIL) CPython builds are supported: a free-threaded build loses the
-  "a CDLL call runs under the GIL" premise that the library's lock-free read path relies on.
+* a per-engine lease counts in-flight native calls: reads/loads may overlap only as the C++
+  contract allows, and ``close()`` waits for them to leave before destroying the handle.
 """
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 import ctypes
 import os
+import threading
 from dataclasses import dataclass, field
 from enum import IntEnum
 from pathlib import Path
@@ -77,11 +79,17 @@ __all__ = [
 MAX_TEXT_BYTES = 16 * 1024 * 1024
 
 #: Longest user-dictionary key the library can index. `encodePhrasesKey` packs 16 bits per
-#: character into a uint64, so a longer key has its leading characters shifted out and loads
+#: UTF-16 code unit into a uint64, so a longer key has its leading units shifted out and loads
 #: under the wrong key without any error.
 MAX_USER_DICT_KEY = 4
 
 _LIB: Optional[ctypes.CDLL] = None
+_RESULT_PTR = ctypes.POINTER(_ffi.Result)
+_QUERY_OPTS_SIZE = ctypes.sizeof(_ffi.QueryOpts)
+# Style tables are immutable properties of the built-in dialects a Python Engine can
+# open (cppp2_open with a NULL registry). Cache the validated numeric aliases after the
+# first explicit-style call; invalid values still take the same error path.
+_DECLARED_STYLES = {}
 
 
 def _library() -> ctypes.CDLL:
@@ -95,10 +103,10 @@ def _library() -> ctypes.CDLL:
 class Style(IntEnum):
     """The library's own style numbering -- NOT pypinyin's.
 
-    ``NORMAL`` (0) is the only value both built-in dialects share; ``FIRST_LETTER`` (3) and
-    ``TONE3`` (8) exist for both; the rest are Mandarin-only. A style a dialect does not
-    support returns the input unchanged, which is the library's documented contract, and this
-    shell does not second-guess it.
+    ``NORMAL`` (0), ``FIRST_LETTER`` (3) and ``TONE3`` (8) exist for both built-in dialects; the
+    rest are Mandarin-only. Query/rendering methods reject an explicit style the dialect does not
+    declare with :class:`InvalidArgumentError`; only :meth:`Engine.tone_convert` keeps the
+    library's pass-through for an unsupported style.
 
     ``DEFAULT`` (-1) is not a style: it is the sentinel "whatever this dialect defaults to",
     and it is what every entry point below asks for when the caller names no style. The
@@ -261,11 +269,12 @@ def _check_dict_file(path: Path) -> None:
             if separator <= 0:
                 continue
             key = stripped[:separator]
-            if len(key) > MAX_USER_DICT_KEY:
+            units = len(key.encode("utf-16-le")) // 2
+            if units > MAX_USER_DICT_KEY:
                 raise ValueError(
-                    f"{path}:{lineno}: key {key!r} is {len(key)} characters, over "
+                    f"{path}:{lineno}: key {key!r} is {units} UTF-16 code units, over "
                     f"MAX_USER_DICT_KEY ({MAX_USER_DICT_KEY}); the library would truncate it "
-                    f"to the last {MAX_USER_DICT_KEY} characters and index the wrong key"
+                    f"to the last {MAX_USER_DICT_KEY} code units and index the wrong key"
                 )
             entries += 1
     if entries == 0:
@@ -286,14 +295,13 @@ def _make_opts(
 ) -> "_ffi.QueryOpts":
     """Build a caller-owned ``cppp2_query_opts`` for one call.
 
-    ``struct_size`` is written BEFORE ``cppp2_query_opts_init`` (the documented order, decision D19).
-    init writes exactly the fields inside the declared size; a zeroed ``struct_size`` is read as
-    "the whole struct" and every field is written, so a zeroed size is not a way to reach the
-    library's defaults -- declare the real size.
+    Every field the C side reads is written explicitly, including the declared size (decision D19).
+    This is the same final struct ``cppp2_query_opts_init`` plus the assignments below produces, with
+    one fewer native call per query; the reserved words stay zero from ``ctypes.Structure`` init.
+    When a field is appended to ``_ffi.QueryOpts``, set its default here as well.
     """
     opts = _ffi.QueryOpts()
-    opts.struct_size = ctypes.sizeof(_ffi.QueryOpts)
-    _library().cppp2_query_opts_init(ctypes.byref(opts))
+    opts.struct_size = _QUERY_OPTS_SIZE
     opts.style = int(style)
     opts.on_error = int(on_error)
     opts.include_candidates = 1 if include_candidates else 0
@@ -303,48 +311,62 @@ def _make_opts(
     return opts
 
 
-def _checked_opts(handle, dialect_id, style, **kw):
-    """``_make_opts``, after refusing a style this dialect does not declare (N20=A).
+def _prepare_opts(style, **kw):
+    """Evaluate caller-supplied option objects and build the C struct outside any handle lease.
+
+    ``int(style)`` and the other conversions may run arbitrary Python code; doing that while holding
+    a native-call lease would let a re-entrant ``close()`` deadlock against its own thread.
+    """
+    value = int(style)
+    return value, _make_opts(value, **kw)
+
+
+def _validate_style(handle, dialect_id, value):
+    """Refuse a style this dialect does not declare (N20=A).
 
     The library's pass-through is a deliberate contract: a style it cannot apply comes back
     unchanged. A shell is in a different position -- it has names, and the engine will hand it the
     dialect's OWN style table -- so it refuses instead of rendering something else. Measured on this
     shell before the check existed: cantonese with style=3 rendered "z g" (Mandarin FIRST_LETTER over
     Cantonese readings), and style=9 / style=-2 both silently rendered a dialect default.
+    The validated aliases come from the built-in dialect's immutable style table and are cached
+    after the first explicit-style call; every call still checks its requested value against them.
+    ``value`` is already an ``int``: nothing here calls back into caller-supplied objects.
     """
-    value = int(style)
     if value != -1:  # -1 is the sentinel Style.DEFAULT: "the dialect's own default"
-        lib = _library()
-        rows = ctypes.POINTER(_ffi.Style)()
-        count = ctypes.c_size_t(0)
-        status = lib.cppp2_style_list(handle, ctypes.byref(rows), ctypes.byref(count))
-        _ffi.raise_for_status(status, "cppp2_style_list")
-        try:
-            aliases = {rows[i].alias: rows[i].name.decode("utf-8") for i in range(count.value)}
-        finally:
-            lib.cppp2_style_list_free(rows, count)
+        aliases = _DECLARED_STYLES.get(dialect_id)
+        if aliases is None:
+            lib = _library()
+            rows = ctypes.POINTER(_ffi.Style)()
+            count = ctypes.c_size_t(0)
+            status = lib.cppp2_style_list(handle, ctypes.byref(rows), ctypes.byref(count))
+            _ffi.raise_for_status(status, "cppp2_style_list")
+            try:
+                aliases = {rows[i].alias: rows[i].name.decode("utf-8") for i in range(count.value)}
+            finally:
+                lib.cppp2_style_list_free(rows, count)
+            _DECLARED_STYLES[dialect_id] = aliases
         if value not in aliases:
             declared = ", ".join(f"{alias} ({name})" for alias, name in sorted(aliases.items()))
             raise InvalidArgumentError(
                 f"{value} is not a style of dialect {dialect_id!r}; it declares {declared} -- "
                 f"or pass Style.DEFAULT for the dialect's own default"
             )
-    return _make_opts(style, **kw)
 
 
 
 class Engine:
     """One dialect over one dictionary root, backed by one ``cppp2_engine *``.
 
-    Use it as a context manager, or call :meth:`close`. After ``close()`` every method raises
-    ``ValueError`` -- including a second ``close()``, which is a no-op instead.
+    Use it as a context manager, or call :meth:`close`. After ``close()`` every query/load method
+    raises ``ValueError``; calling ``close()`` again is an idempotent no-op instead.
 
     Reads (``query``, ``readings``, ``to_simplified``, ``is_polyphonic``) are safe from
     several threads at once on the same engine. ``load_user_dict`` and
     ``load_traditional_dict`` mutate tables those reads walk: see their docstrings.
     """
 
-    __slots__ = ("_handle", "_dialect_id", "_dict_dir")
+    __slots__ = ("_handle", "_dialect_id", "_dict_dir", "_state", "_active", "_owners", "_closing")
 
     #: The environment variable a deployment sets to point at its own dictionary root. It is read HERE, in
     #: the shell, and never inside the library: the C++/C surface deliberately has no implicit path
@@ -356,6 +378,11 @@ class Engine:
         dialect_id: str = "mandarin",
         dict_dir: Optional[Union[str, os.PathLike]] = None,
     ) -> None:
+        self._handle: Optional[int] = None
+        self._state = threading.Condition()
+        self._active = 0
+        self._owners: dict[int, int] = {}
+        self._closing = False
         lib = _library()
         # Validate BOTH arguments before touching the filesystem. pathlib swallows the
         # ValueError a NUL byte raises and reports the path as simply not existing, so
@@ -386,7 +413,7 @@ class Engine:
         # On success the contract says detail is NULL and nothing is freed; calling it anyway keeps
         # the ownership rule in one place instead of "free only when the call failed".
         _ffi.take_detail(error, lib)
-        self._handle: Optional[int] = handle
+        self._handle = handle
         self._dialect_id = dialect_id
         self._dict_dir = root
 
@@ -409,7 +436,7 @@ class Engine:
         importlib.resources.files(). Measured on real interpreters: resources.files() exists only from
         Python 3.9, and it was the single thing pinning this package's floor there -- on 3.8 the whole
         suite failed with "module 'importlib.resources' has no attribute 'files'". With this line the same
-        91 tests pass on 3.8.10 as on 3.9 through 3.13. The package is a regular package installed as
+        91-test suite also ran on 3.8.10 (the project floor is now 3.9). The package is a regular package installed as
         ordinary files, which is the case this has to handle; nothing here claims to serve a zipimport or
         namespace-package layout.
         """
@@ -446,19 +473,63 @@ class Engine:
 
     # -- lifecycle ----------------------------------------------------------
 
-    def _require_handle(self) -> int:
-        handle = self._handle
-        if handle is None:
-            raise ValueError("this Engine is closed")
-        return handle
+    def _acquire_handle(self) -> int:
+        with self._state:
+            if self._closing or self._handle is None:
+                raise ValueError("this Engine is closed")
+            self._active += 1
+            owner = threading.get_ident()
+            self._owners[owner] = self._owners.get(owner, 0) + 1
+            return self._handle
+
+    def _ensure_open(self) -> None:
+        with self._state:
+            if self._closing or self._handle is None:
+                raise ValueError("this Engine is closed")
+
+    def _release_handle(self) -> None:
+        with self._state:
+            owner = threading.get_ident()
+            held = self._owners.get(owner, 0) - 1
+            if held > 0:
+                self._owners[owner] = held
+            else:
+                self._owners.pop(owner, None)
+            self._active -= 1
+            if self._active == 0:
+                self._state.notify_all()
+
+    @contextmanager
+    def _borrow_handle(self):
+        handle = self._acquire_handle()
+        try:
+            yield handle
+        finally:
+            self._release_handle()
 
     def close(self) -> None:
-        """Release the native handle. Idempotent: the slot is emptied, so the second call,
-        and every call after it, never reaches ``cppp2_destroy`` a second time."""
-        handle = self._handle
-        if handle is not None:
-            self._handle = None
+        """Release the native handle after in-flight calls finish. Idempotent and safe to race
+        with other ``close()`` calls or with reads on other threads."""
+        with self._state:
+            if self._owners.get(threading.get_ident(), 0):
+                raise RuntimeError("cannot close an Engine while this thread has an active native call")
+            if self._closing:
+                while self._closing:
+                    self._state.wait()
+                return
+            if self._handle is None:
+                return
+            self._closing = True
+            while self._active:
+                self._state.wait()
+            handle = self._handle
+        try:
             _library().cppp2_destroy(handle)
+        finally:
+            with self._state:
+                self._handle = None
+                self._closing = False
+                self._state.notify_all()
 
     def __enter__(self) -> "Engine":
         return self
@@ -529,13 +600,9 @@ class Engine:
         mark_neutral_as_5: bool = False,
         on_error: Union[OnError, int] = OnError.DEFAULT,
     ) -> List[Segment]:
-        """One conversion, and optionally the Mandarin tone sandhi that has to run on the
-        result while it is still alive (see :meth:`tone_sandhi`). Every parameter keeps the
-        meaning documented on :meth:`query`; `sandhi` is None or (third_tone, bu, yi)."""
-        lib = _library()
-        handle = self._require_handle()
+        self._ensure_open()
         raw = _encode_text(text, "text")
-        opts = _checked_opts(self._handle, self._dialect_id,
+        style_value, opts = _prepare_opts(
             style,
             on_error=on_error,
             include_candidates=include_candidates,
@@ -543,10 +610,22 @@ class Engine:
             v_to_u=v_to_u,
             mark_neutral_as_5=mark_neutral_as_5,
         )
+        if sandhi is not None:
+            third_tone, bu, yi = sandhi
+            sandhi = (bool(third_tone), bool(bu), bool(yi))
+        with self._borrow_handle() as handle:
+            _validate_style(handle, self._dialect_id, style_value)
+            return self._run_query_leased(handle, raw, opts=opts, sandhi=sandhi)
 
-        out = ctypes.POINTER(_ffi.Result)()
-        status = lib.cppp2_query(handle, raw, ctypes.byref(opts), ctypes.byref(out))
-        _ffi.raise_for_status(status, "cppp2_query")
+    def _run_query_leased(self, handle, raw, *, opts, sandhi) -> List[Segment]:
+        """One conversion while the caller holds a native-call lease for ``handle``."""
+        lib = _library()
+
+        out = _RESULT_PTR()
+        byref = ctypes.byref
+        status = lib.cppp2_query(handle, raw, byref(opts), byref(out))
+        if status != _ffi.OK:
+            _ffi.raise_for_status(status, "cppp2_query")
         if sandhi is not None:
             third_tone, bu, yi = sandhi
             sandhi_opts = _ffi.ToneSandhiOpts()
@@ -557,46 +636,72 @@ class Engine:
             sandhi_opts.yi = 1 if yi else 0
             # On the LIVE result, before the copy-out below and before the finally-frees it.
             changed = ctypes.c_size_t()
-            status = lib.cppp2_apply_tone_sandhi(handle, out, ctypes.byref(sandhi_opts), ctypes.byref(changed))
+            status = lib.cppp2_apply_tone_sandhi(handle, out, byref(sandhi_opts), byref(changed))
         try:
             # INSIDE the try on purpose: a refused pass still hands back a live result the caller
             # owns, and the `finally` below is what frees it. Raising from before the `try` leaked
             # the whole result -- and `cppp2_apply_tone_sandhi` refuses outright on a dialect with
             # no sandhi pass (Cantonese), so that was the common path, not a corner (F21).
-            _ffi.raise_for_status(status, "cppp2_apply_tone_sandhi")
+            if status != _ffi.OK:
+                _ffi.raise_for_status(status, "cppp2_apply_tone_sandhi")
             result = out.contents
-            count = int(result.count)
+            count = result.count
+            segments = result.segments
             items: List[Segment] = []
+            append = items.append
+            decode = _ffi.decode
+            segment_type = Segment
+            syllable_type = Syllable
             for index in range(count):
-                span = result.segments[index]
+                span = segments[index]
                 candidates: Tuple[str, ...] = ()
-                if span.candidate_count:
+                candidate_count = span.candidate_count
+                if candidate_count:
                     # The pointer is NULL when candidates were not requested; count is what
                     # says whether it may be dereferenced.
-                    candidates = tuple(
-                        _ffi.decode(span.candidates[i])
-                        for i in range(int(span.candidate_count))
-                    )
+                    candidate_ptr = span.candidates
+                    if candidate_count == 1:
+                        candidates = (decode(candidate_ptr[0]),)
+                    else:
+                        candidates = tuple(decode(candidate_ptr[i]) for i in range(candidate_count))
                 syllables: Tuple[Syllable, ...] = ()
-                if span.syllable_count:
+                syllable_count = span.syllable_count
+                if syllable_count:
                     # Same rule: NULL unless the query asked for the structure, and a failed span
                     # never enters the array -- so count, not failure_kind, decides dereferencing.
-                    syllables = tuple(
-                        Syllable(
-                            initial=_ffi.decode(span.syllables[i].initial),
-                            fin=_ffi.decode(span.syllables[i].fin),
-                            spelling=_ffi.decode(span.syllables[i].spelling),
-                            tone=int(span.syllables[i].tone),
-                            tone_kind=int(span.syllables[i].tone_kind),
-                            source=int(span.syllables[i].source),
+                    syllable_ptr = span.syllables
+                    if syllable_count == 1:
+                        row = syllable_ptr[0]
+                        syllables = (
+                            syllable_type(
+                                initial=decode(row.initial),
+                                fin=decode(row.fin),
+                                spelling=decode(row.spelling),
+                                tone=row.tone,
+                                tone_kind=row.tone_kind,
+                                source=row.source,
+                            ),
                         )
-                        for i in range(int(span.syllable_count))
-                    )
-                items.append(
-                    Segment(
-                        text=_ffi.decode(span.text),
-                        rendered=_ffi.decode(span.rendered),
-                        failure_kind=int(span.failure_kind),
+                    else:
+                        rows = []
+                        for i in range(syllable_count):
+                            row = syllable_ptr[i]
+                            rows.append(
+                                syllable_type(
+                                    initial=decode(row.initial),
+                                    fin=decode(row.fin),
+                                    spelling=decode(row.spelling),
+                                    tone=row.tone,
+                                    tone_kind=row.tone_kind,
+                                    source=row.source,
+                                )
+                            )
+                        syllables = tuple(rows)
+                append(
+                    segment_type(
+                        text=decode(span.text),
+                        rendered=decode(span.rendered),
+                        failure_kind=span.failure_kind,
                         candidates=candidates,
                         syllables=syllables,
                     )
@@ -662,15 +767,16 @@ class Engine:
         notation. Passing a reading from another dialect's engine would render the wrong bytes,
         which is why the dialect comes from this handle rather than from the reading.
 
-        A style the dialect does not support is the library's normal contract: the reading comes
-        back unchanged, not as an error. An empty string is a legitimate answer too (``INITIALS`` of
-        a zero-initial syllable is ``""``), and is returned as such. An
+        An explicit style the dialect does not declare is rejected with :class:`InvalidArgumentError`
+        before the native call; ``Style.DEFAULT`` resolves the dialect's own default. An empty string
+        is a legitimate answer too (``INITIALS`` of a zero-initial syllable is ``""``), and is returned
+        as such. An
         :class:`InvalidArgumentError` means the structure does not denote one syllable (a separator
         inside ``initial``/``fin``) or it carries neither a ``spelling`` nor a projection that can
         rebuild one -- passing a reading that came out of :meth:`query` always has the spelling.
         """
         lib = _library()
-        handle = self._require_handle()
+        self._ensure_open()
         if not isinstance(reading, Syllable):
             raise TypeError(f"reading must be a Syllable, not {type(reading).__name__}")
         for value, what in (
@@ -690,36 +796,40 @@ class Engine:
         raw.tone = int(reading.tone)
         raw.tone_kind = int(reading.tone_kind)
         raw.source = int(reading.source)
+        style_value, opts = _prepare_opts(style, v_to_u=v_to_u, mark_neutral_as_5=mark_neutral_as_5)
 
-        opts = _checked_opts(self._handle, self._dialect_id, style, v_to_u=v_to_u, mark_neutral_as_5=mark_neutral_as_5)
-        out = ctypes.c_char_p()
-        status = lib.cppp2_render_syllable(
-            handle, ctypes.byref(raw), ctypes.byref(opts), ctypes.byref(out)
-        )
-        _ffi.raise_for_status(status, "cppp2_render_syllable")
-        try:
-            return _ffi.decode(out)
-        finally:
-            lib.cppp2_string_free(out)
+        with self._borrow_handle() as handle:
+            _validate_style(handle, self._dialect_id, style_value)
+            out = ctypes.c_char_p()
+            status = lib.cppp2_render_syllable(
+                handle, ctypes.byref(raw), ctypes.byref(opts), ctypes.byref(out)
+            )
+            _ffi.raise_for_status(status, "cppp2_render_syllable")
+            try:
+                return _ffi.decode(out)
+            finally:
+                lib.cppp2_string_free(out)
 
     def tone_convert(self, reading: str, style: "Style" = None) -> str:
         """``reading`` rendered in ``style`` -- the dialect's own converter, through the C ABI.
 
-        Any notation this dialect reads goes in (``"ni3"``, ``"nǐ"``, ``"ni"``); a style the dialect does not
-        implement comes back unchanged, which is the library's contract rather than an error. No v-to-u and no
-        neutral-5: this converts styles, and changing the spelling would make it look like a different reading.
+        Only the stored form -- letters (including ``v``/``ü``) plus exactly one trailing tone digit -- is
+        accepted; marked or malformed spellings raise ``ValueError``. A target style the
+        dialect does not declare comes back unchanged, which is the library's contract for this entry rather
+        than an error. No v-to-u and no neutral-5: this converts styles, not the reading's identity.
         """
         lib = _library()
-        handle = self._require_handle()
+        self._ensure_open()
         raw = _encode_text(reading, "reading")
-        out = ctypes.c_char_p()
-        status = lib.cppp2_tone_convert(handle, raw, int(style if style is not None else Style.DEFAULT),
-                                        ctypes.byref(out))
-        _ffi.raise_for_status(status, "cppp2_tone_convert")
-        try:
-            return _ffi.decode(out)
-        finally:
-            lib.cppp2_string_free(out)
+        style_value = int(style if style is not None else Style.DEFAULT)
+        with self._borrow_handle() as handle:
+            out = ctypes.c_char_p()
+            status = lib.cppp2_tone_convert(handle, raw, style_value, ctypes.byref(out))
+            _ffi.raise_for_status(status, "cppp2_tone_convert")
+            try:
+                return _ffi.decode(out)
+            finally:
+                lib.cppp2_string_free(out)
     def readings(
         self,
         hanzi: str,
@@ -746,53 +856,58 @@ class Engine:
         sentence-level call.
         """
         lib = _library()
-        handle = self._require_handle()
+        self._ensure_open()
         raw = _encode_text(hanzi, "hanzi")
-        opts = _checked_opts(
-            self._handle,
-            self._dialect_id,
+        style_value, opts = _prepare_opts(
             style,
             v_to_u=v_to_u,
             mark_neutral_as_5=mark_neutral_as_5,
         )
+        with self._borrow_handle() as handle:
+            _validate_style(handle, self._dialect_id, style_value)
 
-        out_list = ctypes.POINTER(ctypes.c_char_p)()
-        out_count = ctypes.c_size_t()
-        status = lib.cppp2_readings(
-            handle, raw, ctypes.byref(opts), ctypes.byref(out_list), ctypes.byref(out_count)
-        )
-        _ffi.raise_for_status(status, "cppp2_readings")
-        try:
-            return [_ffi.decode(out_list[i]) for i in range(int(out_count.value))]
-        finally:
-            lib.cppp2_string_list_free(out_list, out_count)
+            out_list = ctypes.POINTER(ctypes.c_char_p)()
+            out_count = ctypes.c_size_t()
+            status = lib.cppp2_readings(
+                handle, raw, ctypes.byref(opts), ctypes.byref(out_list), ctypes.byref(out_count)
+            )
+            _ffi.raise_for_status(status, "cppp2_readings")
+            try:
+                return [_ffi.decode(out_list[i]) for i in range(int(out_count.value))]
+            finally:
+                lib.cppp2_string_list_free(out_list, out_count)
 
     def to_simplified(self, text: str) -> str:
         """Traditional to simplified, for the FIRST character of ``text``."""
         lib = _library()
-        handle = self._require_handle()
+        self._ensure_open()
         raw = _encode_text(text, "text")
-        out = ctypes.c_char_p()
-        status = lib.cppp2_to_simplified(handle, raw, ctypes.byref(out))
-        _ffi.raise_for_status(status, "cppp2_to_simplified")
-        try:
-            return _ffi.decode(out)
-        finally:
-            lib.cppp2_string_free(out)
+        with self._borrow_handle() as handle:
+            out = ctypes.c_char_p()
+            status = lib.cppp2_to_simplified(handle, raw, ctypes.byref(out))
+            _ffi.raise_for_status(status, "cppp2_to_simplified")
+            try:
+                return _ffi.decode(out)
+            finally:
+                lib.cppp2_string_free(out)
 
     def is_polyphonic(self, hanzi: str) -> bool:
-        """True when the FIRST character of ``hanzi`` starts a phrase in this dialect's corpus.
+        """True when the FIRST character of ``hanzi`` is marked as a possible phrase start by the
+        dialect's lookup gate (built-in phrase-map bits OR user phrase-key starts).
 
-        Not "has several readings of its own": a single-reading character that opens a phrase
-        answers True. The authority is the ``Engine::isPolyphonic`` comment in the C++ header.
+        This is the permissive gate the query window uses, not an exact "opens a phrase" test and
+        not a reading count: a single-reading character marked as a start answers True, and a mark
+        can exist without a real phrase. The character is tested as given (no simplification here).
+        The authority is the ``Engine::isPolyphonic`` comment in the C++ header.
         """
         lib = _library()
-        handle = self._require_handle()
+        self._ensure_open()
         raw = _encode_text(hanzi, "hanzi")
-        out = ctypes.c_int32()
-        status = lib.cppp2_is_polyphonic(handle, raw, ctypes.byref(out))
-        _ffi.raise_for_status(status, "cppp2_is_polyphonic")
-        return bool(out.value)
+        with self._borrow_handle() as handle:
+            out = ctypes.c_int32()
+            status = lib.cppp2_is_polyphonic(handle, raw, ctypes.byref(out))
+            _ffi.raise_for_status(status, "cppp2_is_polyphonic")
+            return bool(out.value)
 
     # -- dictionaries -------------------------------------------------------
 
@@ -824,14 +939,16 @@ class Engine:
 
     def _load_dict(self, entry_point: str, path: Union[str, os.PathLike], clear: bool) -> None:
         lib = _library()
-        handle = self._require_handle()
+        self._ensure_open()
         target = Path(os.fspath(path))
         if not target.is_file():
             raise CppPinyinError(f"dictionary file does not exist: {target}")
         _check_dict_file(target)
         call = getattr(lib, entry_point)
-        status = call(handle, _encode_path(target, "path"), 1 if clear else 0)
-        _ffi.raise_for_status(status, entry_point, str(target))
+        encoded_path = _encode_path(target, "path")
+        with self._borrow_handle() as handle:
+            status = call(handle, encoded_path, 1 if clear else 0)
+            _ffi.raise_for_status(status, entry_point, str(target))
 
 
 def dialect_ids() -> List[str]:

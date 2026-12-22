@@ -52,8 +52,8 @@ namespace CppPinyin2
 
     /// <summary>
     /// <c>cppp2_syllable</c>: a STRUCTURED reading -- data, never a rendering. No <c>struct_size</c>: the
-    /// 2.0 face promises no cross-version compatibility, so the layout just follows the header (rule 6
-    /// is deleted). <c>spelling</c> is the table's own bytes -- the row's identity -- and
+    /// output struct is frozen for 2.x (it never gains, reorders or resizes members), so this layout is
+    /// part of the released C ABI contract. <c>spelling</c> is the table's own bytes -- the row's identity -- and
     /// <c>initial</c>/<c>fin</c> are its projection.
     /// </summary>
     [StructLayout(LayoutKind.Sequential)]
@@ -142,7 +142,7 @@ namespace CppPinyin2
     /// Every string parameter is an <see cref="IntPtr"/> holding UTF-8 allocated by the caller with
     /// <see cref="Utf8String"/>, not a <c>[MarshalAs(UnmanagedType.LPUTF8Str)] string</c>. The original
     /// reason was that <c>LPUTF8Str</c> is absent from netstandard2.0 (CS0117 there), and that target is
-    /// gone as of 2026-10-27 (D41) -- the spelling is kept because the alternative it replaced,
+    /// gone as of 2026-10-27 (D46) -- the spelling is kept because the alternative it replaced,
     /// <c>LPStr</c>, is the platform ANSI code page and mangles Chinese on a non-UTF-8 host without
     /// failing, and because one explicit encoding beats an attribute nobody has measured here.
     /// </para>
@@ -208,9 +208,9 @@ namespace CppPinyin2
             internal int third_tone;
             internal int bu;
             internal int yi;
-            // Claims this declaration's trailing padding, exactly as c_api.h:357-359 says: without it the
-            // three switches end at 20 while sizeof is 24, and the four bytes of padding would be free for
-            // a future field to be appended into -- the drift the `reserved_0` rule exists to prevent.
+            // Claims this declaration's trailing padding, as the cppp2_tone_sandhi_opts comment in
+            // c_api.h says: without it three switches end at 20 while sizeof is 24, leaving the four
+            // bytes implicitly free for a future field -- the drift the `reserved_0` rule prevents.
             internal int reserved_0;
         }
 

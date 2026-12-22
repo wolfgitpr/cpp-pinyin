@@ -6,7 +6,7 @@
 > `STABILITY_policy_patch.md` 的政策成文规则。退役清单与去向：这些过程记录随 2026-10-22 那次清理一并删除，
 > **从未入库**，所以除了 `git log --diff-filter=D -- tests/data/testdata/` 这个取回命令之外，没有别的去处。
 >
-> **规矩**：新代码引用记号前，先在本文件 §1 有一行；**新增决策从 D41 续号**，不再从 D1 起开新段。
+> **规矩**：新代码引用记号前，先在本文件 §1 有一行；**新增决策从 D46 续号**，不再从 D1 起开新段。
 > 记号是历史坐标，**不重编号**（重编号等于伪造历史）。
 
 ---
@@ -29,8 +29,12 @@ R 系列表里；`K7` 见 `docs/REQUIREMENTS.md`。**这一条不是"以后补"�
 | `S7` | live | `Code` 是失败的唯一值域：`Outcome::error().code` 与 `Segment::failure_kind` 用同一域 | `docs/CONTRACT.md` 第 2 节 |
 | `S8` | live | 结构化读数按需开启（`Syllable` / `includeReading`），默认 OFF | `docs/CONTRACT.md` 第 3 节 |
 | `S9c` | live | 版本化结构体的 padding 陷阱：尾部先由 `reserved_*` 认领，再谈 append | `docs/CONTRACT.md` 第 1 节 + `include/cpp-pinyin2/ext/c_api.h` 的 GROWTH RULE 段 |
-| `C-13` | live | `isPolyphonic` 的语义是"以该字**开头**的词组"，不是"该字有多个读音" | `docs/CONTRACT.md` 第 2 节 |
-| `D41` | live | **撤销 D36**：C# 目标框架 `net7.0;net10.0`，不再发布 `netstandard2.0`（代价：.NET Framework 与 32 位本版无托管包） | 本文件 §2.1 的 D41 行 |
+| `C-13` | live | `isPolyphonic` 的语义是宽松词首查找闸门（内置短语起点位图 OR 用户短语键起点），不是"该字有多个读音"，也不严格等于"开头有词组"且不做繁简归一 | `include/cpp-pinyin2/core/Engine.h` 的 `isPolyphonic` 注释、`docs/API_en.md` / `docs/API_zh.md` |
+| `D41` | live | 编码边界：UTF-16 是库内部表示，UTF-8 是公共边界；一个翻译单元只说一种编码 | 本文件 §3 的 D41 正文、`src/Utf8Conv.h` |
+| `D42` | live | manylinux 政策线是 wheel 标签所作的承诺，不是所有 Linux wheel 的义务 | 本文件 §3 的 D42 |
+| `D43` | live | 许可证文本有两种合法布局，校验器两者都收 | 本文件 §3 的 D43 |
+| `D44` | live | 生成文件必须由 configure 或 job 显式产出，不能让下游项目替它猜 | 本文件 §3 的 D44 |
+| `D45` | live | 平台相关排除必须带证据与未解问题，且排除面尽量小 | 本文件 §3 的 D45 |
 | `S5` | retired | 2.0 结构化音节的生产/渲染分家（`toneUtil/ReadingCodec` 是它的产物） | 本文件 §4 |
 | `S6` | retired | 每条读音的结构在**加载期**建好，查询期不再逐条 parse/反演 | 本文件 §4 |
 | `S11a` | retired | 查询的"没有结果"必须是 `Code::NotReady`，不能是空结果 | 本文件 §4 |
@@ -51,6 +55,7 @@ R 系列表里；`K7` 见 `docs/REQUIREMENTS.md`。**这一条不是"以后补"�
 | `A2` | retired | 一个输入 span 就是一条音节（C 面 smoke 用例的标记） | — |
 | `T-01` | retired | 门禁静默地什么都没测到，比没有门禁更坏 | 本文件 §4 |
 | `R13` | live | `format.txt` 的版本号是方言数据的**格式版本**（R 系列规则之一） | `docs/STABILITY.md` 第 4.5 节 |
+| `D46` | live | **撤销 D36**：C# 目标框架 `net7.0;net10.0`，不再发布 `netstandard2.0`（代价：.NET Framework 与 32 位本版无托管包） | 本文件 §2.1 的 D46 行 |
 | `D1` | retired | 安装面=资源发现三层；API 收敛=不拆内部 UTF-16（两套同号，见 §4.1 / §4.2） | 本文件 §4.1 与 §4.2 |
 | `D2` | retired | 安装面=不读环境变量、不猜可执行文件目录；API 收敛=UTF-16 移出公开面记 v3 候选 | 本文件 §4.1 与 §4.2 |
 | `D3` | retired | 安装面=磁盘文件优先于内嵌副本；API 收敛=一个动词 + 结果上的纯函数 | 本文件 §4.1 与 §4.2 |
@@ -81,7 +86,7 @@ R 系列表里；`K7` 见 `docs/REQUIREMENTS.md`。**这一条不是"以后补"�
 | **D35–D40** | 本文件 §2.1（2026-10-23 迁入） | 绑定与打包实施阶段的决策 |
 
 **引用纪律**：① 引用时写"本文件 §2.1 的 D5"或"本文件 §4.2 的 D4"，**不要只写 `D2`**；
-② 新增一律 D41 续号；③ 引用 D 号**必须带系列名与一句话含义**（同一个 `D4` 在安装面/API 收敛/测试集三处不同义，见 §4）。）
+② 新增一律从 D46 续号；③ 引用 D 号**必须带系列名与一句话含义**（同一个 `D4` 在安装面/API 收敛/测试集三处不同义，见 §4）。
 
 ### 2.1 D1–D12、D35–D40：插件、C ABI 与打包的现行裁决
 
@@ -100,15 +105,15 @@ R 系列表里；`K7` 见 `docs/REQUIREMENTS.md`。**这一条不是"以后补"�
 | **D8** | 版本号单一源 `PROJECT_VERSION`，生成各包版本，两个生态同号 | `CMakeLists.txt`、`version.props`、`_version.py` |
 | **D9** | 跨语言质量门禁 = 共享夹具：C++ 侧生成 `conformance/cases.json`，Python 与 C# 读同一份、断言同口径 | `conformance/` |
 | **D10** | C ABI 加固：`-fvisibility=hidden` + version script + 导出符号快照门禁 + `c_api.h` 的书面承诺 | `tests/abi/`、`include/cpp-pinyin2/ext/c_api.h` |
-| **D11** | 平台范围：四平台脚本齐备；Windows 与 Linux（开发板）端到端实测，macOS 只出脚本、未实测 | `docs/RELEASE_CHECKLIST.md` |
+| **D11** | 平台范围：Windows 与 Linux 端到端实测；macOS 的构建、测试与安装冒烟由 CI 覆盖，独立二进制检查脚本已接线；`release_prep` 仍不产 macOS 发布轮子 | `docs/RELEASE_CHECKLIST.md` |
 | **D12** | 包身份以代令牌区分：Python 分发名 `cpp-pinyin2`、导入名 `cpp_pinyin2`；C# 包 id `CppPinyin` | `python/setup.py`、`csharp/CppPinyin/CppPinyin.csproj` |
 | **D35** | 夹具口径：`tests/cpp/test_c_api.cpp` 的手写断言作**独立 oracle**；夹具输入人工挑选、期望值由引擎生成 | `tests/cpp/test_c_api.cpp`、`conformance/README.md` |
-| **D36** | C# 目标框架 `netstandard2.0;net7.0;net10.0`（2.0 保住 .NET Framework 与 32 位消费方，UTF-8 手工兜底）——**2026-10-27 已撤销，见 D41** | `csharp/CppPinyin/CppPinyin.csproj` |
+| **D36** | C# 目标框架 `netstandard2.0;net7.0;net10.0`（2.0 保住 .NET Framework 与 32 位消费方，UTF-8 手工兜底）——**2026-10-27 已撤销，见 D46** | `csharp/CppPinyin/CppPinyin.csproj` |
 | **D37** | `net7.0` 已 EOL：SDK 10 对它的目标报 `NETSDK1138`（告警，不影响构建），仍保留该 TFM | 同上 |
 | **D38** | `ci.yml` 用 `workflow_call`，不自带触发（避免一次推送把同一套作业跑两遍） | `.github/workflows/ci.yml` |
 | **D39** | 调度层 `test_runner.yml` 的聚合 job 必须覆盖 C++ 套件，否则"CI 绿"不覆盖库本体 | `.github/workflows/test_runner.yml` |
 | **D40** | 原生库随 nupkg 走 `runtimes/<rid>/native/`；RID 与源目录由 `CppPinyinRid` / `CppPinyinNativeDir` 注入 | `csharp/CppPinyin/CppPinyin.csproj` |
-| **D41** | **撤销 D36**（2026-10-27，用户裁决）：C# 目标框架改为 `net7.0;net10.0`，不再发布 `netstandard2.0`。理由是这个 TFM 广告了但没做到——在 .NET Framework 上加载原生库需要 `build/` 资产把库送到加载路径，而 `csharp/build/CppPinyin.props\|.targets` 自己标着 SKELETON、且没有打进包，于是消费者能编译、运行时却找不到库。随该目标一起删除的还有手工 UTF-8 解码器（`Utf8.FromPtrPortable`）与 `LPUTF8Str` 规避的历史注释；两个保留目标的编译与运行由 `check_csharp_shell` 覆盖。**代价说清楚**：.NET Framework 与 32 位消费方本版不再有托管包可装。 | `csharp/CppPinyin/CppPinyin.csproj`、`csharp/CppPinyin/Utf8.cs`、`csharp/CppPinyin/NativeLoader.cs` |
+| **D46** | **撤销 D36**（2026-10-27，用户裁决）：C# 目标框架改为 `net7.0;net10.0`，不再发布 `netstandard2.0`。理由是这个 TFM 广告了但没做到——在 .NET Framework 上加载原生库需要 `build/` 资产把库送到加载路径，而 `csharp/build/CppPinyin.props\|.targets` 自己标着 SKELETON、且没有打进包，于是消费者能编译、运行时却找不到库。随该目标一起删除的还有手工 UTF-8 解码器（`Utf8.FromPtrPortable`）与 `LPUTF8Str` 规避的历史注释；两个保留目标的编译与运行由 `check_csharp_shell` 覆盖。**代价说清楚**：.NET Framework 与 32 位消费方本版不再有托管包可装。 | `csharp/CppPinyin/CppPinyin.csproj`、`csharp/CppPinyin/Utf8.cs`、`csharp/CppPinyin/NativeLoader.cs` |
 
 
 ---
@@ -123,7 +128,7 @@ R 系列表里；`K7` 见 `docs/REQUIREMENTS.md`。**这一条不是"以后补"�
 | `S7` | 失败只有一个值域（`Outcome::error().code` 与 `Segment::failure_kind` 同域） | `docs/CONTRACT.md` 第 2 节 |
 | `S8` | 结构化读数默认关，`includeReading` 显式开启 | `docs/CONTRACT.md` 第 3 节 |
 | `S9c` | 版本化结构体 append 前，尾部 padding 必须已由 `reserved_*` 认领 | `docs/CONTRACT.md` 第 1 节 + `include/cpp-pinyin2/ext/c_api.h` 的 GROWTH RULE 段 |
-| `C-13` | `isPolyphonic` 问的是"以该字开头有词组吗"，不是"该字有多个读音" | `docs/CONTRACT.md` 第 2 节 |
+| `C-13` | `isPolyphonic` 问的是"该字是否被宽松的词首查找闸门标记"，不是"该字有多个读音"，也不是精确的"开头有词组" | `include/cpp-pinyin2/core/Engine.h` 的 `isPolyphonic` 注释、`docs/API_en.md` / `docs/API_zh.md` |
 | `N3` | 风格共用一个数字域，方言稀疏占用；未声明的风格原样返回 | `docs/CONTRACT.md` 第 5 节 |
 | `N4b` | 句柄开出来就可用，没有 readiness probe | `docs/CONTRACT.md` 第 7 节 |
 | `N29` | 风格表由方言发布，壳不再抄一份编号 | `docs/CONTRACT.md` 第 7 节 |
@@ -202,9 +207,8 @@ policy line 2.28`）——那个 wheel 的标签就是 `linux_x86_64`，它**没
 `tests/install/check_install_consumer.cmake` 的 "FIRST MATCH WINS" 注释），并给失败路径补了三段诊断
 （重试 cwd=prefix/bin、去掉 `cmake -E env` 包装、打印 install 树内容）。**这次提交的哈希不写在这里**：
 写完这一行它就不再是 tip 了（本仓的既有规矩），要定位就按上面两个符号找。
-**排除项本身仍在 `ci.yml` 里**：该修复还没有在任何 runner 上跑过一轮，所以按本裁定不能提前撤掉。
-⇒ 下一轮 CI 转绿就撤掉排除、并同步改本段与 `docs/STABILITY.md` §0.1；若仍不绿，把探针（`ci.yml` 的
-"Probe the consumer smoke" 步骤）的输出写进这一段，而不是再猜一次。
+**2026-10-27 闭合追记**：该排除项已从 `ci.yml` 撤除并同步到 `docs/STABILITY.md` §0.1。上面"仍在 `ci.yml`
+里、下一轮转绿再撤"的两句保留为当时的未决状态，不再是现状。
 
 **反面参考**：msys2 腿的 `ConformanceProvenanceGateSelfTest` 也是按这条裁定的方式排除的——它建临时 git 仓库断言"不可达提交必须被拒"，在 MSYS2 git 上 6 例里 4 例失败，而原生 `windows` 腿 6 例全绿；该腿同时跑了**两个**构建目录，排除必须同时落在两处，否则只是排除了半个 job。
 

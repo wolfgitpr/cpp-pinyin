@@ -190,3 +190,66 @@ TEST_CASE_METHOD(Utf8Fixture, "UTF8-008: an unregistered single character is one
         CHECK((r[0].failure_kind != cpp_pinyin::v2::Code::Ok));
     }
 }
+
+TEST_CASE_METHOD(Utf8Fixture,
+                 "UTF8-009: single-character helpers preserve astral code points and reject malformed readings",
+                 "[utf8][boundary][helpers]") {
+    const std::string emoji = std::string("\xF0\x9F\x98\x80", 4);
+    const std::string extB = std::string("\xF0\xA0\x80\x80", 4);
+    const std::string maxCp = std::string("\xF4\x8F\xBF\xBF", 4);
+    for (const std::string &cp : {emoji, extB, maxCp}) {
+        INFO("code point bytes: " << cp);
+        const auto simplified = man.toSimplified(cp);
+        REQUIRE(simplified.has_value());
+        CHECK(simplified.value() == cp);
+        const auto readings = man.readings(cp);
+        REQUIRE(readings.has_value());
+        CHECK((readings.value() == std::vector<std::string>{cp}));
+        CHECK(man.toSimplified(cp + A).value() == cp);
+        CHECK((man.readings(cp + A).value() == std::vector<std::string>{cp}));
+    }
+
+    const auto realReplacement = man.readings(REPLACEMENT);
+    REQUIRE(realReplacement.has_value());
+    CHECK((realReplacement.value() == std::vector<std::string>{REPLACEMENT}));
+
+    for (const std::string &bad :
+         {std::string("\x80", 1), std::string("\xC2", 1), std::string("\xE4\xB8", 2), std::string("\xF0\x9F\x98", 3),
+          std::string("\xC0\xAF", 2), std::string("\xED\xA0\x80", 3), std::string("\xF4\x90\x80\x80", 4),
+          std::string("\xF7\xBF\xBF\xBF", 4)}) {
+        INFO("malformed bytes: " << bad);
+        const auto readings = man.readings(bad);
+        REQUIRE(readings.has_value());
+        CHECK(readings.value().empty());
+    }
+    CHECK(man.readings("").value().empty());
+    CHECK(man.toSimplified("").value().empty());
+}
+
+TEST_CASE_METHOD(Utf8Fixture, "UTF8-010: pre-segmented query accepts one astral code point per element",
+                 "[utf8][boundary][query]") {
+    const std::string emoji = std::string("\xF0\x9F\x98\x80", 4);
+    cpp_pinyin::v2::EngineConfig cfg;
+    cfg.style = cpp_pinyin::v2::MandarinStyle::TONE3;
+    cfg.includeCandidates = false;
+
+    const auto one = man.query(std::vector<std::string>{emoji}, cfg);
+    REQUIRE(one.has_value());
+    REQUIRE(one.value().size() == 1);
+    CHECK(one.value()[0].text == emoji);
+    CHECK(one.value()[0].rendered == emoji);
+    CHECK((one.value()[0].failure_kind != cpp_pinyin::v2::Code::Ok));
+
+    const auto mixed = man.query(std::vector<std::string>{emoji, A}, cfg);
+    REQUIRE(mixed.has_value());
+    REQUIRE(mixed.value().size() == 2);
+    CHECK(mixed.value()[0].text == emoji);
+    CHECK(mixed.value()[1].rendered == "yi1");
+
+    for (const std::vector<std::string> &bad :
+         {std::vector<std::string>{"", A}, std::vector<std::string>{"ab"}, std::vector<std::string>{emoji + emoji}}) {
+        const auto result = man.query(bad, cfg);
+        REQUIRE_FALSE(result.has_value());
+        CHECK(result.error().code == cpp_pinyin::v2::Code::InvalidArgument);
+    }
+}

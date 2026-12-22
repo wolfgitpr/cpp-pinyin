@@ -1,8 +1,6 @@
 cmake_minimum_required(VERSION 3.17)
-# 2.0.0 is the v2 development line -- this branch has never been released, so the number is the
-# contract for its first release, not a bump of the old 1.0.x line. This line is the single authority
-# for the version: every other document points here instead of repeating the number (D32/D34, and
-# ISS-015 in an old backlog ledger that is not in this tree, which recorded what went wrong when three copies disagreed).
+# 2.0.0 is the released v2 line (tag v2.0.0). This line is the single authority for the version;
+# every other document points here instead of repeating the number (D32/D34).
 project(cpp-pinyin2 VERSION 2.0.0 LANGUAGES CXX)
 
 # Expose dictionary source directory for FetchContent consumers

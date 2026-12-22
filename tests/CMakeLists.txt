@@ -56,8 +56,8 @@ endforeach()
 add_executable(CppPinyinTests ${_catch2_src})
 
 # The S5 producer/renderer (`src/toneUtil/ReadingCodec.{h,cpp}`) is a library internal: it is not one
-# of the installed headers (`tests/abi/expected_public_headers.txt` is that list's authority and counts 15 as
-# of 2026-10-21; this comment said 16 until 2026-10-10 and then 14 -- which is why it no longer repeats a number), and `ToneNotation`/`parseReading`/`surfaceOf` are not exported from the
+# of the installed headers (`tests/abi/expected_public_headers.txt` is the authority; this comment does
+# not repeat its count). `ToneNotation`/`parseReading`/`surfaceOf` are not exported from the
 # shared library. test_syllable_producer.cpp therefore compiles its translation unit directly -- the
 # same arrangement DictSelfCheck uses for the dict layer. ManToneUtil.cpp comes along because
 # `tone3ToTone` is only exported inside the library (it is what ManTone::normalizeReading calls), and
@@ -248,6 +248,57 @@ endif ()
 # must not depend on one either. WORKING_DIRECTORY is bin/ for the same reason BenchmarkSmoke uses it.
 add_test(NAME CApiSmoke COMMAND CApiSmoke "${CMAKE_BINARY_DIR}/bin/dict")
 set_tests_properties(CApiSmoke PROPERTIES WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+
+# ---- released v2.0.0 C ABI compatibility -------------------------------------------------------
+# C ABI guarantee starts at v2.0.0 (docs/STABILITY.md R9). The frozen header is a verbatim tag
+# snapshot: it compiles the layout probe beside today's header, and an old-header consumer links
+# and runs against today's library. The manifests next to it are read-only baselines; today's
+# expected files may only append entries.
+set(_abi_v2_root ${CMAKE_CURRENT_SOURCE_DIR}/abi/compat/v2_0_0)
+add_executable(AbiV2LayoutOld ${_abi_v2_root}/layout_probe.c)
+target_include_directories(AbiV2LayoutOld PRIVATE ${_abi_v2_root}/include ${CMAKE_SOURCE_DIR}/include)
+add_executable(AbiV2LayoutCurrent ${_abi_v2_root}/layout_probe.c)
+target_include_directories(AbiV2LayoutCurrent PRIVATE ${CMAKE_SOURCE_DIR}/include)
+foreach(_probe AbiV2LayoutOld AbiV2LayoutCurrent)
+    set_target_properties(${_probe} PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON)
+    if (MSVC)
+        target_compile_options(${_probe} PRIVATE /W4)
+    else ()
+        target_compile_options(${_probe} PRIVATE -Wall -Wextra -Wpedantic)
+    endif ()
+endforeach()
+add_executable(AbiV2Consumer ${_abi_v2_root}/consumer.c)
+target_include_directories(AbiV2Consumer PRIVATE ${_abi_v2_root}/include ${CMAKE_SOURCE_DIR}/include)
+target_link_libraries(AbiV2Consumer PRIVATE cpp-pinyin2::cpp-pinyin2 cpp-pinyin2_sanitizers)
+add_dependencies(AbiV2Consumer CopyTestAssets)
+set_target_properties(AbiV2Consumer PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON)
+if (MSVC)
+    target_compile_options(AbiV2Consumer PRIVATE /W4)
+else ()
+    target_compile_options(AbiV2Consumer PRIVATE -Wall -Wextra -Wpedantic -Wshadow -Wcast-qual)
+endif ()
+add_test(NAME AbiV2Compat
+    COMMAND ${CMAKE_COMMAND}
+            "-DOLD_LAYOUT=$<TARGET_FILE:AbiV2LayoutOld>"
+            "-DCURRENT_LAYOUT=$<TARGET_FILE:AbiV2LayoutCurrent>"
+            "-DOLD_SYMBOLS=${_abi_v2_root}/symbols.txt"
+            "-DCURRENT_SYMBOLS=${CMAKE_SOURCE_DIR}/tests/abi/expected_c_api_symbols.txt"
+            "-DOLD_SIGNATURES=${_abi_v2_root}/signatures.txt"
+            "-DCURRENT_SIGNATURES=${CMAKE_SOURCE_DIR}/tests/abi/expected_c_api_signatures.v2.txt"
+            "-DOLD_PUBLIC_HEADERS=${_abi_v2_root}/public_headers.txt"
+            "-DCURRENT_PUBLIC_HEADERS=${CMAKE_SOURCE_DIR}/tests/abi/expected_public_headers.txt"
+            "-DOLD_PUBLIC_MEMBERS=${_abi_v2_root}/public_members.txt"
+            "-DCURRENT_PUBLIC_MEMBERS=${CMAKE_SOURCE_DIR}/tests/abi/expected_public_members.txt"
+            "-DOLD_PUBLIC_NAMES=${_abi_v2_root}/public_names.txt"
+            "-DCURRENT_PUBLIC_NAMES=${CMAKE_SOURCE_DIR}/tests/abi/expected_public_names.v2.txt"
+            "-DOLD_PLUGIN_SURFACE=${_abi_v2_root}/plugin_surface.txt"
+            "-DCURRENT_PLUGIN_SURFACE=${CMAKE_SOURCE_DIR}/tests/abi/expected_plugin_surface.txt"
+            -P ${_abi_v2_root}/check_compat.cmake)
+add_test(NAME AbiV2CompatSelfTest
+    COMMAND ${CMAKE_COMMAND} -DCPP_PINYIN_SELF_TEST=ON -P ${_abi_v2_root}/check_compat.cmake)
+add_test(NAME AbiV2Consumer COMMAND AbiV2Consumer "${CMAKE_BINARY_DIR}/bin/dict")
+set_tests_properties(AbiV2Compat AbiV2CompatSelfTest AbiV2Consumer PROPERTIES LABELS "abi")
+set_tests_properties(AbiV2Consumer PROPERTIES WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 
 # ---- the static archive must be linkable INTO a shared object (2026-10-20 audit, G10) -------------
 # Only the static configuration has anything to prove: a non-PIC archive links into an executable (what
@@ -469,12 +520,10 @@ set_tests_properties(HeaderSelfCheck PROPERTIES RUN_SERIAL TRUE)
 # build instead of hiding inside the library (AC-3). No Catch2 here either: a library-free driver
 # needs no framework, and the point is precisely that nothing else is pulled in.
 file(GLOB _dict_src CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/src/dict/*.cpp)
-# DictUtil.cpp is the dict layer's file I/O implementation; it lives in src/dict/, so it
-# U16Str.cpp (utf8 -> utf16) is the same story. Both are dict-layer prerequisites, not tone/engine code. Moving
-# DictUtil.{h,cpp} into src/dict/ is the follow-up that would make this line unnecessary -- and it is
-# also what AC-3's directory rule asks for.
+# DictUtil.cpp is already in src/dict/ and comes in through `_dict_src`. U16Str.cpp (utf8 -> utf16)
+# is the remaining explicit source: also a dict-layer prerequisite, but outside that directory.
 add_executable(DictSelfCheck ${CMAKE_CURRENT_SOURCE_DIR}/dict/selfcheck_main.cpp
-    ${CMAKE_SOURCE_DIR}/src/dict/DictUtil.cpp ${CMAKE_SOURCE_DIR}/src/U16Str.cpp ${_dict_src})
+    ${CMAKE_SOURCE_DIR}/src/U16Str.cpp ${_dict_src})
 target_include_directories(DictSelfCheck PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/include)
 # U16Str.cpp defines utf8strToU16str as CPP_PINYIN2_EXPORT; compiling it without the export define would
 # make every user of it expect a dllimport and fail at link time. Same define as the library.

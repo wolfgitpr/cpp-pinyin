@@ -230,16 +230,16 @@
   </PropertyGroup>
   <ItemGroup Condition="Exists('$(MSBuildProjectDirectory)\..\..\README.md')">
     <None Include="$(MSBuildProjectDirectory)\..\..\README.md" Pack="true" PackagePath="\" />
-    <!-- THIRD_PARTY_NOTICES.md travels with the package (2026-10-21, user decision C): the licence expression
-         above names three licences, and this is the one file that says which material falls under which. Sending
-         an expression without its explanation asks the consumer to trust a summary. Same Exists() guard as the
+    <!-- THIRD_PARTY_NOTICES.md travels with the package (2026-10-21, user decision C): the package points at its
+         licence file and this is the one file that says which material falls under which. Shipping terms without
+         their explanation asks the consumer to trust a summary. Same Exists() guard as the
          readme, so a partial checkout still packs. -->
     <None Condition="Exists('$(MSBuildProjectDirectory)\..\..\THIRD_PARTY_NOTICES.md')"
           Include="$(MSBuildProjectDirectory)\..\..\THIRD_PARTY_NOTICES.md" Pack="true" PackagePath="\" />
     <!-- LICENSE travels too (2026-10-30). README.md and THIRD_PARTY_NOTICES.md both tell the reader to "see
          LICENSE", but the first package built for 2.0.0 shipped no LICENSE at all, so the pointer was dangling
-         inside files that do ship. NuGet itself does not require the text: a <PackageLicenseExpression> is
-         machine-readable on its own, so this is the prose telling the truth rather than a compliance fix. Same
+         inside files that do ship. The package uses <PackageLicenseFile> plus this notice because nuget.org
+         rejects the CC-BY-SA expression, so the licence texts themselves must travel with it. Same
          Exists() guard as the other two, so a partial checkout still packs. The wheel has carried both texts
          since 2026-10-21; this closes the asymmetry. -->
     <None Condition="Exists('$(MSBuildProjectDirectory)\..\..\LICENSE')"

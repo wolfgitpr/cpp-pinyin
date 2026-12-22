@@ -29,7 +29,7 @@ from pathlib import Path
 
 # Entries whose absence means a surface is unguarded. The comment beside each one is what it guards.
 REQUIRED = {
-    "ExportGate": "the 20 exported C ABI symbols, on a shared build",
+    "ExportGate": "the frozen exported C ABI symbols, on a shared build",
     "ExportGateSelfTest": "ExportGate itself can fail (missing/extra/leaked symbols)",
     "SonameGate": "R9: the artifact's own DT_SONAME carries the generation (self-test runs on every platform)",
     "DialectSetGate": "data/dialects == the runtime registry == the frozen dialect list",

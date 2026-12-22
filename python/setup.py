@@ -3,9 +3,9 @@
 The wheel is not pure Python even though it contains no extension module: it carries a native
 library that is loaded through ctypes at runtime. That distinction is the reason this file exists.
 
-Measured recipe (the wheel was built this way on 2026-10-23):
+Measured recipe (run from the repository root; the wheel was built this way on 2026-10-23):
 
-    python -m pip wheel . --no-build-isolation --no-deps -w dist
+    python -m pip wheel python --no-build-isolation --no-deps -w python/dist
 
 ``python -m build`` is deliberately not used. ``pip wheel`` has no ``--plat-name`` option, so the
 platform tag comes from :func:`platform_tag` below -- and it must never be ``any``: a
@@ -161,9 +161,8 @@ setup(
     classifiers=[
         "Development Status :: 5 - Production/Stable",
         "Intended Audience :: Developers",
-        # No "Operating System :: MacOS" classifier until a macOS leg builds and tests this package:
-        # release_prep.yml deliberately produces no macOS wheel (see its comment), and QUICKSTART says
-        # macOS is unmeasured. A classifier is a claim on PyPI, not a wish.
+        # No "Operating System :: MacOS" classifier yet: CI now builds/tests the macOS wheel, but
+        # release_prep.yml deliberately does not publish one. A classifier is a claim on PyPI, not a wish.
         "Operating System :: Microsoft :: Windows",
         "Operating System :: POSIX :: Linux",
         "Programming Language :: C++",

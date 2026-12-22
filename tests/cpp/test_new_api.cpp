@@ -223,7 +223,7 @@ TEST_CASE_METHOD(NewApiFixture, "includeReading=true fills reading and moves no 
 
 TEST_CASE_METHOD(NewApiFixture, "includeReading=true works through the generic Engine face too",
                  "[new_api][reading][engine]") {
-    // The `Engine` face carries the switch through `EngineConfig`, whose seven fields are mostly
+    // The `Engine` face carries the switch through `EngineConfig`, whose six fields include four
     // bools -- a swap between any two of them compiles. This case is what makes that wiring visible.
     const cpp_pinyin::v2::Registry registry;
     cpp_pinyin::v2::Engine engine =

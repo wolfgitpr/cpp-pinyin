@@ -22,11 +22,9 @@ namespace CppPinyin2.Tests
 public sealed class ConformanceTests
     {
         /// <summary>
-        /// Ops the fixture carries for the C surface only -- this shell exposes no public method for them, so they
-        /// are compared when the fixture is GENERATED, the same split the Python consumer makes with its
-        /// <c>C_ABI_ONLY_OPS</c> (python/tests/test_conformance.py:46). Declared once and read by BOTH the guard and
-        /// the per-case runner: on 2026-10-20 the guard learned about these three and the runner did not, which is
-        /// exactly how six tests went red without anybody seeing it (CI had never run at that point; it has since -- the C# suite is part of the 2026-10-23 green run).
+        /// Ops once carried only for the C surface; <c>style_list</c> still has no public method here, while
+        /// ToneSandhi and RenderSyllable now have wrappers. This legacy set remains the fixture-shrink guard
+        /// and is read by both the guard and the per-case runner, so an op cannot silently lose its consumer.
         /// </summary>
         internal static readonly HashSet<string> CAbiOnlyOps = new HashSet<string>(StringComparer.Ordinal)
         {
@@ -53,10 +51,8 @@ public sealed class ConformanceTests
         [Fact]
         public void Every_case_is_one_this_consumer_runs()
         {
-            // The three C-ABI-only ops (2026-10-20) are in the fixture on purpose and this
-            // shell has no public method for any of them; they are compared against the C surface when the
-            // fixture is GENERATED. Listing them here is what keeps "not run by this consumer" from becoming
-            // "not noticed by this consumer" -- an unknown op still fails, per the assert below.
+            // The legacy CAbiOnlyOps set keeps fixture ops accounted for: style_list has no wrapper,
+            // while ToneSandhi and RenderSyllable now do. An unknown op still fails, per the assert below.
             var known = new HashSet<string>(StringComparer.Ordinal)
             {
                 "query", "readings", "to_simplified", "is_polyphonic",
