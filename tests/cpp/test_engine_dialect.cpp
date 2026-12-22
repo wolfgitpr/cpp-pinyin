@@ -635,9 +635,14 @@ TEST_CASE("The disambiguation callback indexes the caller's original UTF-8 bytes
         checkText(std::string(u8"\U0001F600 行1行"), {5, 9}, twoXing);
     }
     SECTION("malformed UTF-8 before a hanzi is counted by its original bytes") {
-        checkText(std::string("\xFF") + u8"行1行", {1, 5}, twoXing);
-        checkText(std::string("\xF0\x80\x80\x80") + u8"行", {4}, oneXing);
-        checkText(u8"行\x80行", {0, 4}, twoXing);
+        // Build the malformed bytes at runtime so compiler escape handling cannot turn them into valid UTF-8:
+        // MSVC encoded "\x80" in the mixed u8 literal as the valid two-byte sequence C2 80 instead of a bare byte.
+        checkText(std::string(1, static_cast<char>(0xFF)) + u8"行1行", {1, 5}, twoXing);
+        checkText(std::string({static_cast<char>(0xF0), static_cast<char>(0x80), static_cast<char>(0x80),
+                               static_cast<char>(0x80)}) +
+                      u8"行",
+                  {4}, oneXing);
+        checkText(std::string(u8"行") + static_cast<char>(0x80) + u8"行", {0, 4}, twoXing);
     }
     SECTION("failed rows being dropped does not change callback coordinates") {
         offsets.clear();
@@ -704,8 +709,7 @@ TEST_CASE("Phrase resolution runs before the disambiguation callback", "[engine]
     cpp_pinyin::v2::Engine engine = cpp_test::mandarin();
     std::vector<std::string> asked;
     engine.setDisambiguationCallback(
-        [&](std::string_view, std::size_t, std::string_view hanzi,
-            const std::vector<std::string> &candidates) -> std::string
+        [&](std::string_view, std::size_t, std::string_view hanzi, const std::vector<std::string> &) -> std::string
         {
             asked.emplace_back(hanzi);
             if (hanzi == u8"行")

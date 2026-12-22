@@ -1545,15 +1545,36 @@ BLOB_PATH = re.compile(r"github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/blob/([A-Za
 
 
 def local_branches(root: Path) -> set:
-    """Branch names in this checkout, or an empty set when git is not available."""
+    """Local and remote-tracking branch names known to git, or empty when git is not available."""
+    known = set()
+    for scope in ("refs/heads", "refs/remotes"):
+        try:
+            out = subprocess.run(["git", "-C", str(root), "for-each-ref", "--format=%(refname:short)", scope],
+                                 capture_output=True, text=True, encoding="utf-8", timeout=10)
+        except (OSError, subprocess.SubprocessError):
+            return set()
+        if out.returncode != 0:
+            continue
+        for line in out.stdout.splitlines():
+            name = line.strip()
+            if not name or name.endswith("/HEAD"):
+                continue
+            if scope == "refs/remotes":
+                _, separator, name = name.partition("/")
+                if not separator:
+                    continue
+            known.add(name)
+    return known
+
+
+def is_shallow_checkout(root: Path) -> bool:
+    """True when git only has a shallow slice of this repository's branches."""
     try:
-        out = subprocess.run(["git", "-C", str(root), "for-each-ref", "--format=%(refname:short)", "refs/heads"],
+        out = subprocess.run(["git", "-C", str(root), "rev-parse", "--is-shallow-repository"],
                              capture_output=True, text=True, encoding="utf-8", timeout=10)
     except (OSError, subprocess.SubprocessError):
-        return set()
-    if out.returncode != 0:
-        return set()
-    return {line.strip() for line in out.stdout.splitlines() if line.strip()}
+        return False
+    return out.returncode == 0 and out.stdout.strip() == "true"
 
 
 RELEASE_TOOLS = ("build_native.py", "check_wheel.py", "check_bindings.py", "smoke_installed.py",
@@ -1641,9 +1662,9 @@ def check_release_url_paths(root: Path, report: Report) -> None:
         return
     branch = next(iter(named))
     known = local_branches(root)
-    if not known:
-        report.note(f"release paths: every link points into branch {branch!r}, and there is no git here to confirm "
-                    f"the branch exists")
+    if not known or is_shallow_checkout(root):
+        report.note(f"release paths: every link points into branch {branch!r}, and no complete branch list is "
+                    f"available here to confirm the branch exists")
         return
     if branch not in known:
         report.fail(f"release paths: the release files link into branch {branch!r}, which does not exist in this "

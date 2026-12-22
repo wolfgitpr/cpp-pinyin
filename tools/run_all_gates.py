@@ -70,7 +70,7 @@ GATES = [
      "a document states a number the tree does not measure"),
     ("check_gate_inventory", ["tools/check_gate_inventory.py",
                               ".tmp/mk-default-inventory.json",
-                              "--expect-total", "49", "--expect-slow", "4"], True,
+                              "--expect-total", "52", "--expect-slow", "4"], True,
      "a required gate is unregistered, unlabelled, or long without an excludable label"),
     ("check_comment_language", ["tools/check_comment_language.py"], False,
      "a comment line is Chinese-only, so a reader of the code cannot read it"),
