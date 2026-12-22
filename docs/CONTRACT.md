@@ -177,10 +177,10 @@ not part of the contract and lives in the review record, not here.) `StyleDecl` 
 - **C ABI**: dialects, styles by number, queries, readings, dictionary loading, the style list.
   Structured C++ types (`Syllable`, `Segment`) are not visible; the C face mirrors what it needs.
 - **Python**: one-to-one with the C ABI, plus the conveniences the package documents.
-- **No input-length cap, and the cost is the caller's business.** A query allocates roughly **200 bytes of
-  result per input byte of Chinese** (one `Segment` per character + one extra copy on the C face); a 1 MiB
-  input peaks around 100 MB. The measurements behind that factor are in `docs/PERFORMANCE.md`, the decision
-  not to impose a cap is in `include/cpp-pinyin2/ext/c_api.h`.
+- **No input-length cap, and the cost is the caller's business.** A query materialises one `Segment` per
+  character; the C face presents a parallel `cppp2_result` view over those rows and their strings instead of
+  copying every string a second time. A 1 MiB input still produces a correspondingly large result. The
+  decision not to impose a cap is in `include/cpp-pinyin2/ext/c_api.h`.
 - **C#**: one-to-one with the C ABI. The suite runs net7.0 and net10.0, and `test_csharp.yml` runs
   both in CI as part of the `test_runner` chain (2026-10-23, run `39877724768`, every job green --
   `docs/STABILITY.md` §0.1 holds that run and its job list).
@@ -237,9 +237,10 @@ The only implementation that could produce one is one that looked names up on be
 which is exactly what the refusal rule above forbids the library to do, and what the shells do instead,
 against the dialect's own table.
 
-Both shells read the dialect's **own** style table (`cppp2_style_list`) instead of keeping a copy, and
-`-1` remains legal everywhere -- it is the sentinel "the dialect's own default". Measured tables
-(`cppp2_style_list`, this tree):
+Both shells read the dialect's **own** style table (`cppp2_style_list`) instead of hardcoding a copy.
+The built-in tables are immutable, so each shell caches the validated aliases after the first explicit-style
+query; invalid values still go through the same refusal path and message. `-1` remains legal everywhere --
+it is the sentinel "the dialect's own default". Measured tables (`cppp2_style_list`, this tree):
 
     mandarin  : 0 normal, 1 tone (default), 2 tone2, 3 first-letter, 4 bopomofo, 5 initials,
                 6 finals, 7 finals-tone3, 8 tone3

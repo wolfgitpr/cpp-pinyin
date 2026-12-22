@@ -25,6 +25,13 @@ namespace CppPinyin2
     public sealed class Engine : IDisposable
     {
         private const int MaxTextBytes = 16 * 1024 * 1024;
+        private static readonly int QueryOptionsSize = Marshal.SizeOf<QueryOptions>();
+        private static readonly int SegmentRawSize = Marshal.SizeOf<SegmentRaw>();
+        private static readonly int SyllableRawSize = Marshal.SizeOf<SyllableRaw>();
+        private static readonly int StyleRawSize = Marshal.SizeOf<NativeMethods.StyleRaw>();
+        private static readonly object DeclaredAliasesLock = new object();
+        private static readonly Dictionary<string, HashSet<int>> DeclaredAliasesCache =
+            new Dictionary<string, HashSet<int>>();
 
         private readonly EngineHandle _handle;
         private readonly string _dialectId;
@@ -245,33 +252,44 @@ namespace CppPinyin2
                 var spans = new List<Segment>(count);
                 for (int i = 0; i < count; i++)
                 {
-                    IntPtr at = new IntPtr(result.segments.ToInt64() + (i * Marshal.SizeOf<SegmentRaw>()));
+                    IntPtr at = new IntPtr(result.segments.ToInt64() + (i * SegmentRawSize));
                     var span = Marshal.PtrToStructure<SegmentRaw>(at);
 
                     // Both arrays are NULL with count 0 when they were not requested, so the COUNT is what
                     // decides dereferencing -- never "is the structure filled", which cannot tell a failed
                     // span from one that was simply not asked about.
                     int candidateCount = checked((int)span.candidate_count.ToUInt64());
-                    var candidates = new List<string>(candidateCount);
-                    for (int c = 0; c < candidateCount; c++)
+                    IReadOnlyList<string> candidates = Array.Empty<string>();
+                    if (candidateCount > 0)
                     {
-                        IntPtr item = Marshal.ReadIntPtr(span.candidates, c * IntPtr.Size);
-                        candidates.Add(Utf8.FromPtr(item));
+                        var list = new List<string>(candidateCount);
+                        for (int c = 0; c < candidateCount; c++)
+                        {
+                            IntPtr item = Marshal.ReadIntPtr(span.candidates, c * IntPtr.Size);
+                            list.Add(Utf8.FromPtr(item));
+                        }
+                        candidates = list;
                     }
 
                     int syllableCount = checked((int)span.syllable_count.ToUInt64());
-                    var syllables = new List<Syllable>(syllableCount);
-                    for (int s = 0; s < syllableCount; s++)
+                    IReadOnlyList<Syllable> syllables = Array.Empty<Syllable>();
+                    if (syllableCount > 0)
                     {
-                        IntPtr row = new IntPtr(span.syllables.ToInt64() + (s * Marshal.SizeOf<SyllableRaw>()));
-                        var rawRow = Marshal.PtrToStructure<SyllableRaw>(row);
-                        syllables.Add(new Syllable(
-                            Utf8.FromPtr(rawRow.initial),
-                            Utf8.FromPtr(rawRow.fin),
-                            rawRow.tone,
-                            rawRow.tone_kind,
-                            rawRow.source,
-                            spelling: Utf8.FromPtr(rawRow.spelling)));
+                        var list = new List<Syllable>(syllableCount);
+                        long syllablesBase = span.syllables.ToInt64();
+                        for (int s = 0; s < syllableCount; s++)
+                        {
+                            IntPtr row = new IntPtr(syllablesBase + (s * SyllableRawSize));
+                            var rawRow = Marshal.PtrToStructure<SyllableRaw>(row);
+                            list.Add(new Syllable(
+                                Utf8.FromPtr(rawRow.initial),
+                                Utf8.FromPtr(rawRow.fin),
+                                rawRow.tone,
+                                rawRow.tone_kind,
+                                rawRow.source,
+                                spelling: Utf8.FromPtr(rawRow.spelling)));
+                        }
+                        syllables = list;
                     }
 
                     // Copied now, freed below: nothing reachable from the result outlives cppp2_result_free.
@@ -604,8 +622,9 @@ namespace CppPinyin2
         }
 
         /// <summary>
-        /// The dialect's own style table, as a set of aliases. Read from the engine rather than
-        /// duplicated here: the shell must not keep a second, disagreeing copy of the numbering.
+        /// The dialect's own style table, as a set of aliases. The first explicit-style query reads
+        /// it from the engine and caches it by dialect id; the numbering is never hardcoded here,
+        /// and invalid values still take the refusal path below on every call.
         ///
         /// A FAILURE IS THROWN, not answered with an empty set (2026-10-20 audit, G01). Empty and
         /// "the library could not tell me" are different facts, and folding the second into the
@@ -615,27 +634,34 @@ namespace CppPinyin2
         /// agreeing again. The handle is passed as a `SafeHandle` (not `DangerousGetHandle()`), so
         /// a concurrent `Dispose()` cannot free it under the native call.
         /// </summary>
-        private static System.Collections.Generic.HashSet<int> DeclaredAliases(EngineHandle handle)
+        private static HashSet<int> DeclaredAliases(EngineHandle handle, string dialectId)
         {
-            int status = NativeMethods.cppp2_style_list(handle, out IntPtr list, out UIntPtr count);
-            if (status != 0)
+            lock (DeclaredAliasesLock)
             {
-                Status.ThrowIfFailed(status, "cppp2_style_list", string.Empty);
-            }
-            try
-            {
-                var aliases = new System.Collections.Generic.HashSet<int>();
-                int n = (int)count;
-                int size = Marshal.SizeOf<NativeMethods.StyleRaw>();
-                for (int i = 0; i < n; i++)
+                if (DeclaredAliasesCache.TryGetValue(dialectId, out HashSet<int>? cached))
                 {
-                    aliases.Add(Marshal.PtrToStructure<NativeMethods.StyleRaw>(list + i * size).alias);
+                    return cached;
                 }
-                return aliases;
-            }
-            finally
-            {
-                NativeMethods.cppp2_style_list_free(list, count);
+                int status = NativeMethods.cppp2_style_list(handle, out IntPtr list, out UIntPtr count);
+                if (status != 0)
+                {
+                    Status.ThrowIfFailed(status, "cppp2_style_list", string.Empty);
+                }
+                try
+                {
+                    var aliases = new HashSet<int>();
+                    int n = (int)count;
+                    for (int i = 0; i < n; i++)
+                    {
+                        aliases.Add(Marshal.PtrToStructure<NativeMethods.StyleRaw>(list + i * StyleRawSize).alias);
+                    }
+                    DeclaredAliasesCache.Add(dialectId, aliases);
+                    return aliases;
+                }
+                finally
+                {
+                    NativeMethods.cppp2_style_list_free(list, count);
+                }
             }
         }
 
@@ -650,20 +676,19 @@ namespace CppPinyin2
             bool includeReading)
         {
             var options = new QueryOptions();
-            // Declared size FIRST: cppp2_query_opts_init only writes the fields inside it (decision D19),
-            // so calling init on a zero struct_size would leave every field at the CLR's zeroes and stop
-            // honouring the library's defaults without saying so. The size is the struct's own, which is
-            // the header's sizeof (40) only because QueryOptions declares reserved_0 as well.
-            options.struct_size = new UIntPtr((ulong)Marshal.SizeOf<QueryOptions>());
-            NativeMethods.cppp2_query_opts_init(ref options);
+            // Every field the C side reads is written explicitly below, so this has the same final state
+            // as cppp2_query_opts_init followed by the assignments (decision D19). The declared size is
+            // the struct's own (40) because QueryOptions declares reserved_0 as well; reserved_0 and
+            // reserved_1 stay zero from the CLR's struct initialization.
+            options.struct_size = new UIntPtr((ulong)QueryOptionsSize);
             // N20=A: the library's pass-through is deliberate (a style it cannot apply comes back
             // unchanged), but a shell has names -- and the engine hands it the dialect's OWN style
             // table -- so it refuses by name instead of rendering something else.
             if ((int)style != -1)
             {
-                // ONE read, reused by the check and the message: the message used to re-read the
-                // table, so a rejection cost two native calls plus two allocations.
-                System.Collections.Generic.HashSet<int> declaredAliases = DeclaredAliases(handle);
+                // Built-in style tables are immutable; cache them after the first explicit-style call.
+                // Invalid values still take the same error path and message.
+                HashSet<int> declaredAliases = DeclaredAliases(handle, dialectId);
                 if (!declaredAliases.Contains((int)style))
                 {
                     // Sorted, because `HashSet<int>` enumeration order is unspecified: the same

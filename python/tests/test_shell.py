@@ -537,6 +537,65 @@ def test_query_opts_init_respects_a_shrunk_struct_size():
     ], offsets
 
 
+def test_shell_query_opts_match_native_init_for_every_option_bit():
+    """The shell writes QueryOpts directly; its bytes must equal native init plus the same assignments.
+
+    Pins the optimization in `_make_opts` against the library's own `cppp2_query_opts_init`, including
+    the reserved words and the default ``include_candidates=0`` the shell passes when not asked.
+    """
+    from cpp_pinyin2 import _ffi, _library, _make_opts
+
+    lib = _library()
+    size = ctypes.sizeof(_ffi.QueryOpts)
+    checked = 0
+    for style in (Style.DEFAULT, Style.TONE3):
+        for on_error in (OnError.DEFAULT, OnError.DROP):
+            for include_candidates in (False, True):
+                for v_to_u in (False, True):
+                    for mark_neutral_as_5 in (False, True):
+                        for include_reading in (False, True):
+                            expected = _ffi.QueryOpts()
+                            expected.struct_size = size
+                            lib.cppp2_query_opts_init(ctypes.byref(expected))
+                            expected.style = int(style)
+                            expected.on_error = int(on_error)
+                            expected.include_candidates = 1 if include_candidates else 0
+                            expected.v_to_u = 1 if v_to_u else 0
+                            expected.mark_neutral_as_5 = 1 if mark_neutral_as_5 else 0
+                            expected.include_reading = 1 if include_reading else 0
+
+                            actual = _make_opts(
+                                style,
+                                on_error=on_error,
+                                include_candidates=include_candidates,
+                                v_to_u=v_to_u,
+                                mark_neutral_as_5=mark_neutral_as_5,
+                                include_reading=include_reading,
+                            )
+                            assert bytes(actual) == bytes(expected)
+                            checked += 1
+    assert checked == 64
+
+
+def test_query_options_are_fresh_for_each_call(mandarin):
+    """Direct option construction must not leak candidates/reading/style into the next call."""
+    rich = mandarin.query(
+        "的",
+        style=Style.TONE3,
+        include_candidates=True,
+        include_reading=True,
+        mark_neutral_as_5=True,
+    )[0]
+    assert rich.rendered == "de5"
+    assert rich.candidates == ("de5", "di4", "di1", "di2")
+    assert len(rich.syllables) == 1
+
+    plain = mandarin.query("的", style=Style.TONE3)[0]
+    assert plain.rendered == "de"
+    assert plain.candidates == ()
+    assert plain.syllables == ()
+
+
 def test_version_matches_the_library():
     """`version()` reads `cppp2_version()`; `__version__` is written from the single source by build_native.
 

@@ -52,5 +52,50 @@ namespace CppPinyin2.Tests
             Assert.Equal("z g", cantonese.Query(Text, (Style)3).ToText());
             Assert.Equal(cantonese.Query(Text).ToText(), cantonese.Query(Text, Style.Tone3).ToText());
         }
+
+        [Fact]
+        public void Cached_style_table_still_refuses_repeated_invalid_values()
+        {
+            using var cantonese = new Engine("cantonese", RepoLayout.DictDirectory);
+            Assert.Equal("z g", cantonese.Query(Text, (Style)3).ToText());
+
+            CppPinyinInvalidArgumentException first = Assert.Throws<CppPinyinInvalidArgumentException>(
+                () => cantonese.Query(Text, Style.Tone));
+            CppPinyinInvalidArgumentException second = Assert.Throws<CppPinyinInvalidArgumentException>(
+                () => cantonese.Query(Text, Style.Tone));
+            Assert.Equal(first.Message, second.Message);
+            Assert.Contains("1", first.Message, StringComparison.Ordinal);
+            Assert.Contains("0, 3, 8", first.Message, StringComparison.Ordinal);
+            Assert.Equal("zung1 gwok3", cantonese.Query(Text, Style.Tone3).ToText());
+        }
+
+        [Fact]
+        public void Style_cache_is_scoped_by_dialect_and_survives_engine_recreation()
+        {
+            using (var mandarin = new Engine("mandarin", RepoLayout.DictDirectory))
+            {
+                Assert.Equal("zh\u014dng gu\u00f3", mandarin.Query(Text, Style.Tone).ToText());
+                Assert.Equal("zhong guo", mandarin.Query(Text, Style.Normal).ToText());
+            }
+
+            using (var cantonese = new Engine("cantonese", RepoLayout.DictDirectory))
+            {
+                Assert.Throws<CppPinyinInvalidArgumentException>(() => cantonese.Query(Text, Style.Tone));
+                Assert.Equal("z g", cantonese.Query(Text, Style.FirstLetter).ToText());
+            }
+
+            // The style table is cached statically, but a fresh engine must still validate normally.
+            using var secondMandarin = new Engine("mandarin", RepoLayout.DictDirectory);
+            Assert.Equal("zh\u014dng gu\u00f3", secondMandarin.Query(Text, Style.Tone).ToText());
+        }
+
+        [Fact]
+        public void Disposed_engine_with_a_warm_style_cache_still_throws()
+        {
+            var engine = new Engine("mandarin", RepoLayout.DictDirectory);
+            Assert.Equal("zh\u014dng gu\u00f3", engine.Query(Text, Style.Tone).ToText());
+            engine.Dispose();
+            Assert.Throws<ObjectDisposedException>(() => engine.Query(Text, Style.Tone));
+        }
     }
 }

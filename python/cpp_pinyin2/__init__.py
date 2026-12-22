@@ -82,6 +82,12 @@ MAX_TEXT_BYTES = 16 * 1024 * 1024
 MAX_USER_DICT_KEY = 4
 
 _LIB: Optional[ctypes.CDLL] = None
+_RESULT_PTR = ctypes.POINTER(_ffi.Result)
+_QUERY_OPTS_SIZE = ctypes.sizeof(_ffi.QueryOpts)
+# Style tables are immutable properties of the built-in dialects a Python Engine can
+# open (cppp2_open with a NULL registry). Cache the validated numeric aliases after the
+# first explicit-style call; invalid values still take the same error path.
+_DECLARED_STYLES = {}
 
 
 def _library() -> ctypes.CDLL:
@@ -286,14 +292,13 @@ def _make_opts(
 ) -> "_ffi.QueryOpts":
     """Build a caller-owned ``cppp2_query_opts`` for one call.
 
-    ``struct_size`` is written BEFORE ``cppp2_query_opts_init`` (the documented order, decision D19).
-    init writes exactly the fields inside the declared size; a zeroed ``struct_size`` is read as
-    "the whole struct" and every field is written, so a zeroed size is not a way to reach the
-    library's defaults -- declare the real size.
+    Every field the C side reads is written explicitly, including the declared size (decision D19).
+    This is the same final struct ``cppp2_query_opts_init`` plus the assignments below produces, with
+    one fewer native call per query; the reserved words stay zero from ``ctypes.Structure`` init.
+    When a field is appended to ``_ffi.QueryOpts``, set its default here as well.
     """
     opts = _ffi.QueryOpts()
-    opts.struct_size = ctypes.sizeof(_ffi.QueryOpts)
-    _library().cppp2_query_opts_init(ctypes.byref(opts))
+    opts.struct_size = _QUERY_OPTS_SIZE
     opts.style = int(style)
     opts.on_error = int(on_error)
     opts.include_candidates = 1 if include_candidates else 0
@@ -311,18 +316,23 @@ def _checked_opts(handle, dialect_id, style, **kw):
     dialect's OWN style table -- so it refuses instead of rendering something else. Measured on this
     shell before the check existed: cantonese with style=3 rendered "z g" (Mandarin FIRST_LETTER over
     Cantonese readings), and style=9 / style=-2 both silently rendered a dialect default.
+    The validated aliases come from the built-in dialect's immutable style table and are cached
+    after the first explicit-style call; every call still checks its requested value against them.
     """
     value = int(style)
     if value != -1:  # -1 is the sentinel Style.DEFAULT: "the dialect's own default"
-        lib = _library()
-        rows = ctypes.POINTER(_ffi.Style)()
-        count = ctypes.c_size_t(0)
-        status = lib.cppp2_style_list(handle, ctypes.byref(rows), ctypes.byref(count))
-        _ffi.raise_for_status(status, "cppp2_style_list")
-        try:
-            aliases = {rows[i].alias: rows[i].name.decode("utf-8") for i in range(count.value)}
-        finally:
-            lib.cppp2_style_list_free(rows, count)
+        aliases = _DECLARED_STYLES.get(dialect_id)
+        if aliases is None:
+            lib = _library()
+            rows = ctypes.POINTER(_ffi.Style)()
+            count = ctypes.c_size_t(0)
+            status = lib.cppp2_style_list(handle, ctypes.byref(rows), ctypes.byref(count))
+            _ffi.raise_for_status(status, "cppp2_style_list")
+            try:
+                aliases = {rows[i].alias: rows[i].name.decode("utf-8") for i in range(count.value)}
+            finally:
+                lib.cppp2_style_list_free(rows, count)
+            _DECLARED_STYLES[dialect_id] = aliases
         if value not in aliases:
             declared = ", ".join(f"{alias} ({name})" for alias, name in sorted(aliases.items()))
             raise InvalidArgumentError(
@@ -544,9 +554,11 @@ class Engine:
             mark_neutral_as_5=mark_neutral_as_5,
         )
 
-        out = ctypes.POINTER(_ffi.Result)()
-        status = lib.cppp2_query(handle, raw, ctypes.byref(opts), ctypes.byref(out))
-        _ffi.raise_for_status(status, "cppp2_query")
+        out = _RESULT_PTR()
+        byref = ctypes.byref
+        status = lib.cppp2_query(handle, raw, byref(opts), byref(out))
+        if status != _ffi.OK:
+            _ffi.raise_for_status(status, "cppp2_query")
         if sandhi is not None:
             third_tone, bu, yi = sandhi
             sandhi_opts = _ffi.ToneSandhiOpts()
@@ -557,46 +569,72 @@ class Engine:
             sandhi_opts.yi = 1 if yi else 0
             # On the LIVE result, before the copy-out below and before the finally-frees it.
             changed = ctypes.c_size_t()
-            status = lib.cppp2_apply_tone_sandhi(handle, out, ctypes.byref(sandhi_opts), ctypes.byref(changed))
+            status = lib.cppp2_apply_tone_sandhi(handle, out, byref(sandhi_opts), byref(changed))
         try:
             # INSIDE the try on purpose: a refused pass still hands back a live result the caller
             # owns, and the `finally` below is what frees it. Raising from before the `try` leaked
             # the whole result -- and `cppp2_apply_tone_sandhi` refuses outright on a dialect with
             # no sandhi pass (Cantonese), so that was the common path, not a corner (F21).
-            _ffi.raise_for_status(status, "cppp2_apply_tone_sandhi")
+            if status != _ffi.OK:
+                _ffi.raise_for_status(status, "cppp2_apply_tone_sandhi")
             result = out.contents
-            count = int(result.count)
+            count = result.count
+            segments = result.segments
             items: List[Segment] = []
+            append = items.append
+            decode = _ffi.decode
+            segment_type = Segment
+            syllable_type = Syllable
             for index in range(count):
-                span = result.segments[index]
+                span = segments[index]
                 candidates: Tuple[str, ...] = ()
-                if span.candidate_count:
+                candidate_count = span.candidate_count
+                if candidate_count:
                     # The pointer is NULL when candidates were not requested; count is what
                     # says whether it may be dereferenced.
-                    candidates = tuple(
-                        _ffi.decode(span.candidates[i])
-                        for i in range(int(span.candidate_count))
-                    )
+                    candidate_ptr = span.candidates
+                    if candidate_count == 1:
+                        candidates = (decode(candidate_ptr[0]),)
+                    else:
+                        candidates = tuple(decode(candidate_ptr[i]) for i in range(candidate_count))
                 syllables: Tuple[Syllable, ...] = ()
-                if span.syllable_count:
+                syllable_count = span.syllable_count
+                if syllable_count:
                     # Same rule: NULL unless the query asked for the structure, and a failed span
                     # never enters the array -- so count, not failure_kind, decides dereferencing.
-                    syllables = tuple(
-                        Syllable(
-                            initial=_ffi.decode(span.syllables[i].initial),
-                            fin=_ffi.decode(span.syllables[i].fin),
-                            spelling=_ffi.decode(span.syllables[i].spelling),
-                            tone=int(span.syllables[i].tone),
-                            tone_kind=int(span.syllables[i].tone_kind),
-                            source=int(span.syllables[i].source),
+                    syllable_ptr = span.syllables
+                    if syllable_count == 1:
+                        row = syllable_ptr[0]
+                        syllables = (
+                            syllable_type(
+                                initial=decode(row.initial),
+                                fin=decode(row.fin),
+                                spelling=decode(row.spelling),
+                                tone=row.tone,
+                                tone_kind=row.tone_kind,
+                                source=row.source,
+                            ),
                         )
-                        for i in range(int(span.syllable_count))
-                    )
-                items.append(
-                    Segment(
-                        text=_ffi.decode(span.text),
-                        rendered=_ffi.decode(span.rendered),
-                        failure_kind=int(span.failure_kind),
+                    else:
+                        rows = []
+                        for i in range(syllable_count):
+                            row = syllable_ptr[i]
+                            rows.append(
+                                syllable_type(
+                                    initial=decode(row.initial),
+                                    fin=decode(row.fin),
+                                    spelling=decode(row.spelling),
+                                    tone=row.tone,
+                                    tone_kind=row.tone_kind,
+                                    source=row.source,
+                                )
+                            )
+                        syllables = tuple(rows)
+                append(
+                    segment_type(
+                        text=decode(span.text),
+                        rendered=decode(span.rendered),
+                        failure_kind=span.failure_kind,
                         candidates=candidates,
                         syllables=syllables,
                     )

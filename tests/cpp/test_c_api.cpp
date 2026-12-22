@@ -181,6 +181,109 @@ TEST_CASE("C ABI: tone sandhi returns a status, reports the count through out_ch
     }
     cppp2_destroy(h);
 }
+
+TEST_CASE("C ABI: sandhi overrides keep candidate, text and syllable views intact", "[c_api][sandhi][owner]") {
+    const std::filesystem::path dir = dictRoot();
+    cppp2_engine *h = cppp2_open(nullptr, "mandarin", dir.string().c_str(), nullptr);
+    REQUIRE(h != nullptr);
+
+    cpp_pinyin::v2::EngineConfig cfg;
+    cfg.style = 8;  // TONE3 is the shape tone sandhi rewrites.
+    cfg.includeCandidates = true;
+    cfg.includeReading = true;
+    const cppp2_query_opts o = optsOf(cfg);
+
+    cppp2_result *r = nullptr;
+    REQUIRE(cppp2_query(h, "你好世界", &o, &r) == CPPP2_OK);
+    REQUIRE(r->count == 4);
+    const auto renderedOf = [](const cppp2_result *result)
+    {
+        std::vector<std::string> out;
+        for (size_t i = 0; i < result->count; ++i)
+            out.emplace_back(result->segments[i].rendered);
+        return out;
+    };
+    const auto candidatesOf = [](const cppp2_result *result)
+    {
+        std::vector<std::vector<std::string>> out;
+        for (size_t i = 0; i < result->count; ++i) {
+            std::vector<std::string> row;
+            for (size_t j = 0; j < result->segments[i].candidate_count; ++j)
+                row.emplace_back(result->segments[i].candidates[j]);
+            out.emplace_back(std::move(row));
+        }
+        return out;
+    };
+    const auto structuresOf = [](const cppp2_result *result)
+    {
+        std::vector<std::vector<ReadingTuple>> out;
+        for (size_t i = 0; i < result->count; ++i)
+            out.emplace_back(readingsOf(result->segments[i].syllables, result->segments[i].syllable_count));
+        return out;
+    };
+
+    CHECK(renderedOf(r) == std::vector<std::string>{"ni3", "hao3", "shi4", "jie4"});
+    const auto texts = [](const cppp2_result *result)
+    {
+        std::vector<std::string> out;
+        for (size_t i = 0; i < result->count; ++i)
+            out.emplace_back(result->segments[i].text);
+        return out;
+    };
+    const std::vector<std::string> textsBefore = texts(r);
+    const auto candidatesBefore = candidatesOf(r);
+    const auto structuresBefore = structuresOf(r);
+    for (size_t i = 0; i < r->count; ++i) {
+        INFO("row " << i);
+        CHECK(r->segments[i].syllable_count == 1);
+        CHECK_FALSE(candidatesBefore[i].empty());
+        CHECK_FALSE(structuresBefore[i].empty());
+    }
+
+    size_t changed = 999;
+    CHECK(cppp2_apply_tone_sandhi(h, r, nullptr, &changed) == CPPP2_OK);
+    CHECK(changed == 1);
+    const std::vector<std::string> renderedAfter = {"ni2", "hao3", "shi4", "jie4"};
+    CHECK(renderedOf(r) == renderedAfter);
+    CHECK(texts(r) == textsBefore);
+    CHECK(candidatesOf(r) == candidatesBefore);
+    CHECK(structuresOf(r) == structuresBefore);
+
+    // A second pass reads the overridden rendering: it changes nothing and must keep all views alive.
+    changed = 999;
+    CHECK(cppp2_apply_tone_sandhi(h, r, nullptr, &changed) == CPPP2_OK);
+    CHECK(changed == 0);
+    CHECK(renderedOf(r) == renderedAfter);
+    CHECK(texts(r) == textsBefore);
+    CHECK(candidatesOf(r) == candidatesBefore);
+    CHECK(structuresOf(r) == structuresBefore);
+
+    // With no row rewritten, even the original rendered views remain in place.
+    cppp2_result *steady = nullptr;
+    REQUIRE(cppp2_query(h, "小心", &o, &steady) == CPPP2_OK);
+    REQUIRE(steady->count == 2);
+    const char *steadyFirst = steady->segments[0].rendered;
+    const char *steadySecond = steady->segments[1].rendered;
+    const auto steadyCandidates = candidatesOf(steady);
+    const auto steadyStructures = structuresOf(steady);
+    changed = 999;
+    CHECK(cppp2_apply_tone_sandhi(h, steady, nullptr, &changed) == CPPP2_OK);
+    CHECK(changed == 0);
+    CHECK(steady->segments[0].rendered == steadyFirst);
+    CHECK(steady->segments[1].rendered == steadySecond);
+    CHECK(candidatesOf(steady) == steadyCandidates);
+    CHECK(structuresOf(steady) == steadyStructures);
+    cppp2_result_free(steady);
+
+    // Overrides, candidates and readings are owned by the result, not by the engine handle.
+    cppp2_destroy(h);
+    CHECK(renderedOf(r) == renderedAfter);
+    CHECK(texts(r) == textsBefore);
+    CHECK(candidatesOf(r) == candidatesBefore);
+    CHECK(structuresOf(r) == structuresBefore);
+    cppp2_result_free(r);
+}
+
 TEST_CASE("C ABI: tone_convert converts one reading between styles", "[c_api]") {
     const std::filesystem::path dir = dictRoot();
     cppp2_error err{};

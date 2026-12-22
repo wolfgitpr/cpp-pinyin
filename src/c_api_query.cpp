@@ -30,11 +30,10 @@ int32_t cppp2_query(const cppp2_engine *engine, const char *text, const cppp2_qu
         // instead of inventing one: the readiness check above is the fast path, this is the same
         // answer for the same state (the two can only disagree if a future query failure gets a
         // different code, and then this line is what carries it).
-        const cpp_pinyin::v2::Outcome<cpp_pinyin::v2::Result> outcome =
-            engine->engine.query(std::string_view(text), cfg);
+        cpp_pinyin::v2::Outcome<cpp_pinyin::v2::Result> outcome = engine->engine.query(std::string_view(text), cfg);
         if (!outcome.has_value())
             return static_cast<int32_t>(outcome.error().code);
-        cppp2_result *out = make_result(outcome.value(), cfg.includeReading);
+        cppp2_result *out = make_result(std::move(outcome).value(), cfg.includeReading);
         if (out == nullptr)
             return CPPP2_ERR_INTERNAL;
         *out_result = out;
@@ -45,17 +44,13 @@ int32_t cppp2_query(const cppp2_engine *engine, const char *text, const cppp2_qu
     }
 }
 
-// The one pair for a result. Every string the result owns is released here -- per segment: `text`,
-// `rendered`, the syllable array and each syllable's two strings, the candidate array and each
-// candidate -- so a caller frees the whole conversion with ONE call and never has to walk it.
+// The one releaser for a result: the public struct is the first member of its owner block, so ONE
+// deletion releases the moved rows, segments, syllables, candidate pointer views and overrides. A
+// caller frees the whole conversion with one call and never has to walk it.
 void cppp2_result_free(cppp2_result *result) {
     if (result == nullptr)
         return;
-    // ONE deletion releases the strings, the segment array and both nested arrays: they are members of the
-    // owner block the public pointer addresses. Nothing is freed one pointer at a
-    // time any more, so no `const_cast` is needed to express ownership -- `ResultOwner` says it in its shape.
-    auto *owner = reinterpret_cast<cppp_detail::ResultOwner *>(result);
-    delete owner;
+    delete cppp_detail::ownerOf(result);
 }
 
 // One structured syllable -> the string its own dialect renders it as. The whole point is that the

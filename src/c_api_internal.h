@@ -139,33 +139,22 @@ namespace cppp_detail
     // CPPP_HAS_FIELD stays defined on purpose: cppp2_query_opts_init() below gates its *writes* with
     // the same rule the read path uses. It is #undef'd right after that function.
 
-    // Deep copy of a C++ Result into the C layout (S9a-2: the element is `cppp2_segment`, the structure is
-    // `cppp2_syllable`). Returns nullptr (freeing what it built) when an allocation fails, so a partially
-    // built result never escapes.
-    //
-    // `includeReading` is the CALLER's switch, not inferred from the result: the C++ face leaves
-    // `Segment::reading` default-constructed when nobody asked for it, so a builder that guessed "the
-    // structure is empty, so the caller did not want it" could not tell that from a row the engine
-    // genuinely could not describe. The rule it implements: a non-failed span gets exactly one syllable
-    // when the caller asked for the structure; a failed span never gets one.
     // What a query result OWNS, in one object. The public struct stays exactly as the
-    // header declares it -- `const char *` fields a caller reads and never frees -- but those fields are now
-    // views into `strings` / `segments` / `syllables` / `candidates` here, and ONE deletion releases all of it.
-    // Before this, the releaser walked the result and freed every string through `const_cast<char *>`; the cast
-    // was the only place ownership was written down, which is what made it look like a mistake.
+    // header declares it -- `const char *` fields a caller reads and never frees -- but those fields are
+    // views into the moved `rows` or the auxiliary arrays here, and ONE deletion releases all of it.
     //
     struct ResultOwner {
         // `pub` is FIRST: the pointer handed to C is this block's address, so the releaser recovers the owner
         // with one reinterpret_cast. The static_assert below pins the order -- it is load-bearing, not style.
         cppp2_result pub{};
-        std::vector<std::string> strings;
+        // The engine's rows are moved into the owner and kept alive there; every public char pointer
+        // views a string inside one of these rows (or an override below), so nothing is copied twice.
+        cpp_pinyin::v2::Result rows;
         std::vector<cppp2_segment> segments;
-        std::vector<std::vector<cppp2_syllable>> syllables;
-        std::vector<std::vector<const char *>> candidates;
-        // One slot per segment for the ONLY in-place mutation the C face has: `cppp2_apply_tone_sandhi`
-        // re-renders a span and repoints `segments[i].rendered`. Sized once, at build, so a write never
-        // reallocates the vector and never invalidates a pointer already handed out.
+        std::vector<cppp2_syllable> syllables;
+        std::vector<const char *> candidatePtrs;
         std::vector<std::string> renderedOverrides;
+        explicit ResultOwner(cpp_pinyin::v2::Result &&input) : rows(std::move(input)) {}
     };
 
     /// The owner block a public result pointer addresses (its FIRST member). One function, so the invariant is
@@ -173,72 +162,56 @@ namespace cppp_detail
     inline ResultOwner *ownerOf(cppp2_result *result) noexcept { return reinterpret_cast<ResultOwner *>(result); }
     static_assert(offsetof(ResultOwner, pub) == 0, "cppp2_result_free recovers the owner by address");
 
-    // How many strings a result will own, so the vector can be reserved EXACTLY once: a reallocation would move
-    // the buffers every `c_str()` already handed out points into.
-    inline size_t count_strings(const cpp_pinyin::v2::Result &r, bool includeReading) {
-        size_t total = 0;
-        for (const auto &segment : r) {
-            total += 2;  // text + rendered
-            if (includeReading && segment.failure_kind == cpp_pinyin::v2::Code::Ok)
-                total += 3;  // initial + fin + spelling
-            total += segment.candidates.size();  // candidates are copied for failed spans too
-        }
-        return total;
-    }
-
-    inline cppp2_result *make_result(const cpp_pinyin::v2::Result &r, bool includeReading) {
-        // Held by a `unique_ptr` and released at the single success return: `nothrow` covers only the
-        // allocation of the OWNER, and every `reserve`/`resize`/`emplace_back` below can still throw. That throw
-        // unwinds into `cppp2_query`'s `catch (...)` -- which never sees this pointer -- so a raw `new` here
-        // leaked the owner plus everything already reserved (found by the 2026-10-22 performance audit).
-        auto ownerHolder = std::unique_ptr<ResultOwner>(new (std::nothrow) ResultOwner());
+    inline cppp2_result *make_result(cpp_pinyin::v2::Result &&r, bool includeReading) {
+        // `includeReading` is the CALLER's switch, not inferred from the result: the C++ face leaves
+        // `Segment::reading` default-constructed when nobody asked for it, so a builder that guessed "the
+        // structure is empty, so the caller did not want it" could not tell that from a row the engine
+        // genuinely could not describe. The rule: a non-failed span gets exactly one syllable when the
+        // caller asked for the structure; a failed span never gets one.
+        // The rows themselves move into the owner: their strings' buffers never move again, so the
+        // public struct can point straight at them. Helper arrays grow only when a field is used.
+        auto ownerHolder = std::unique_ptr<ResultOwner>(new (std::nothrow) ResultOwner(std::move(r)));
         ResultOwner *owner = ownerHolder.get();
         if (owner == nullptr)
             return nullptr;
-        // Reserve before anything is handed out: `c_str()` pointers must survive every push_back.
-        owner->strings.reserve(count_strings(r, includeReading));
-        owner->segments.resize(r.size());
-        owner->syllables.resize(r.size());
-        owner->candidates.resize(r.size());
-        owner->renderedOverrides.resize(r.size());
-        owner->pub.count = r.size();
+        const size_t count = owner->rows.size();
+        owner->segments.resize(count);
+        size_t candidateTotal = 0;
+        for (const auto &row : owner->rows)
+            candidateTotal += row.candidates.size();
+        owner->candidatePtrs.reserve(candidateTotal);
+        owner->pub.count = count;
         owner->pub.segments = owner->segments.empty() ? nullptr : owner->segments.data();
 
-        for (size_t i = 0; i < r.size(); ++i) {
-            const cpp_pinyin::v2::Segment &s = r[i];
+        for (size_t i = 0; i < count; ++i) {
+            cpp_pinyin::v2::Segment &s = owner->rows[i];
             cppp2_segment &slot = owner->segments[i];
-            owner->strings.emplace_back(s.text);
-            slot.text = owner->strings.back().c_str();
-            owner->strings.emplace_back(s.rendered);
-            slot.rendered = owner->strings.back().c_str();
+            slot.text = s.text.c_str();
+            slot.rendered = s.rendered.c_str();
             slot.failure_kind = static_cast<int32_t>(s.failure_kind);
 
             // The rule the switch carries: a non-failed span gets exactly one syllable when the caller asked for
             // the structure, and a failed span never gets one.
             if (includeReading && s.failure_kind == cpp_pinyin::v2::Code::Ok) {
-                owner->syllables[i].resize(1);
-                cppp2_syllable &data = owner->syllables[i][0];
-                owner->strings.emplace_back(s.reading.initial);
-                data.initial = owner->strings.back().c_str();
-                owner->strings.emplace_back(s.reading.fin);
-                data.fin = owner->strings.back().c_str();
-                owner->strings.emplace_back(s.reading.spelling);
-                data.spelling = owner->strings.back().c_str();
+                if (owner->syllables.empty())
+                    owner->syllables.resize(count);
+                cppp2_syllable &data = owner->syllables[i];
+                data.initial = s.reading.initial.c_str();
+                data.fin = s.reading.fin.c_str();
+                data.spelling = s.reading.spelling.c_str();
                 data.tone = s.reading.tone;
                 data.tone_kind = static_cast<int32_t>(s.reading.tone_kind);
                 data.source = static_cast<int32_t>(s.reading.source);
-                slot.syllables = owner->syllables[i].data();
+                slot.syllables = &data;
                 slot.syllable_count = 1;
             }
 
             if (s.candidates.empty())
                 continue;
-            owner->candidates[i].resize(s.candidates.size());
-            for (size_t j = 0; j < s.candidates.size(); ++j) {
-                owner->strings.emplace_back(s.candidates[j]);
-                owner->candidates[i][j] = owner->strings.back().c_str();
-            }
-            slot.candidates = owner->candidates[i].data();
+            const size_t first = owner->candidatePtrs.size();
+            for (const auto &candidate : s.candidates)
+                owner->candidatePtrs.push_back(candidate.c_str());
+            slot.candidates = owner->candidatePtrs.data() + first;
             slot.candidate_count = s.candidates.size();
         }
         return &ownerHolder.release()->pub;

@@ -358,13 +358,13 @@ typedef struct cppp2_segment {
                                     * requested -- check `candidate_count` before dereferencing */
 } cppp2_segment;
 
-/* A whole conversion. Free with `cppp2_result_free` -- which releases the segments array and every string reachable
- * from it (`text`, `rendered`, each `syllables[k].initial` / `.fin` and each `candidates[j]`) -- so copy out what you
- * need BEFORE freeing, and do not touch it after. `count` is spans, not input characters (a run of ASCII letters is one
- * span), and shrinks when `on_error` == 1, where failed spans are DROPPED instead of marked. A result is a SNAPSHOT of
- * its own: every byte in it was copied out of the engine, so it stays valid after `cppp2_destroy`; nothing else
- * survives the handle -- every string a caller keeps must be one it copied out of a result (or the static
- * `cppp2_code_text` one). */
+/* A whole conversion. Free with `cppp2_result_free` -- ONE call releases the owner block: the moved rows, the segments
+ * array and the syllable/candidate view tables (`text`, `rendered`, each `syllables[k].initial` / `.fin` / `.spelling`
+ * and each `candidates[j]` point into storage the owner releases) -- so copy out what you need BEFORE freeing, and do
+ * not touch the result after. `count` is spans, not input characters (a run of ASCII letters is one span), and shrinks
+ * when `on_error` == 1, where failed spans are DROPPED instead of marked. A result is a SNAPSHOT of its own: its rows
+ * were moved out of the engine into the owner, so it stays valid after `cppp2_destroy`; nothing else survives the
+ * handle -- every string a caller keeps must be one it copied out of a result (or the static `cppp2_code_text` one). */
 typedef struct cppp2_result {
     size_t count;
     // NOT `const cppp2_segment *`: a post-processing step that only rewrites `rendered` (see
@@ -442,10 +442,11 @@ CPP_PINYIN2_EXPORT void cppp2_result_free(cppp2_result *result);
  *
  * NO LENGTH CAP, BY DECISION (2026-10-23): a cap would refuse input that is legal today, and this is a
  * library rather than a service, so the caller owns its own bound. What the library owes the caller is the
- * COST, stated once: a query allocates roughly 200 bytes of result per input byte of Chinese (one `Segment`
- * per character, each carrying a rendered string and up to six candidates), plus one more copy on this C
- * face. Measured row counts (`Benchmark --brief`: 1 MiB of Chinese is 349,540 rows) and the struct sizes in
- * this header give the factor; a 1 MiB input therefore peaks around 100 MB. Size accordingly.
+ * COST, stated once: a query materialises one C++ `Segment` per character (each carrying a rendered string and up
+ * to six candidates). The C face moves those rows into the result and adds only the view tables: one
+ * `cppp2_segment` per row, one candidate pointer per candidate, and one `cppp2_syllable` per row when
+ * `include_reading` is set; the strings are not copied a second time. Measured row counts (`Benchmark --brief`:
+ * 1 MiB of Chinese is 349,540 rows) and the struct sizes in this header give the factor. Size accordingly.
  *
  * FAILURES, every output NULL: CPPP2_ERR_INVALID_ARG for a NULL argument, a not-one-syllable structure, or a
  * spelling that cannot be rebuilt (the (initial, fin) projection is not invertible for the seven readings

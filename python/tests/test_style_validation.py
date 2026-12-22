@@ -61,3 +61,43 @@ def test_every_declared_style_still_works() -> None:
     finally:
         mandarin.close()
         cantonese.close()
+
+
+def test_cached_style_table_still_refuses_bad_values_across_engines() -> None:
+    """Warming the cache with a valid style must not turn later invalid styles into pass-through."""
+    cantonese = Engine("cantonese")
+    try:
+        assert to_text(cantonese.query(TEXT, style=Style.TONE3)) == "zung1 gwok3"
+        with pytest.raises(InvalidArgumentError) as first:
+            cantonese.query(TEXT, style=Style.TONE)
+        with pytest.raises(InvalidArgumentError) as second:
+            cantonese.query(TEXT, style=Style.TONE)
+        assert str(first.value) == str(second.value)
+        assert "declares 0 (normal), 3 (first-letter), 8 (tone3)" in str(first.value)
+        assert to_text(cantonese.query(TEXT, style=Style.FIRST_LETTER)) == "z g"
+    finally:
+        cantonese.close()
+
+    # A new engine of the same dialect hits the process cache; validation and the closed guard
+    # must both still run before the native call.
+    reopened = Engine("cantonese")
+    try:
+        with pytest.raises(InvalidArgumentError) as later:
+            reopened.query(TEXT, style=1)
+        assert str(later.value) == str(first.value)
+        assert to_text(reopened.query(TEXT, style=Style.TONE3)) == "zung1 gwok3"
+        reopened.close()
+        with pytest.raises(ValueError, match="closed"):
+            reopened.query(TEXT, style=Style.TONE3)
+    finally:
+        reopened.close()
+
+
+def test_style_cache_is_scoped_by_dialect() -> None:
+    """The same numeric style stays valid in one dialect and refused in the other after warm-up."""
+    with Engine("mandarin") as mandarin, Engine("cantonese") as cantonese:
+        assert to_text(mandarin.query(TEXT, style=Style.TONE)) == "zhōng guó"
+        with pytest.raises(InvalidArgumentError):
+            cantonese.query(TEXT, style=Style.TONE)
+        assert to_text(mandarin.query(TEXT, style=Style.NORMAL)) == "zhong guo"
+        assert to_text(cantonese.query(TEXT, style=Style.FIRST_LETTER)) == "z g"

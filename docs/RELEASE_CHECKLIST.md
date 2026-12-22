@@ -111,6 +111,10 @@ Mach-O。**⇒ 缺的是接线，不是机器**：把该脚本挂到 macos 腿�
 | `csharp/tools/run_tests.py --native-dir <abs>` | `net7.0` 76/76、`net10.0` 76/76 |
 | `tools/run_all_gates.py --with-build` | **需要先装两样工具**：`clang-format==22.*`（`check_format --require`）与 `pyyaml`（`check_parsable --require`，缺它该门禁 exit 2 而不是跳过）；CI 的 linux 腿两样都显式 `pip install`。`all 22 gates pass`；`check_bindings --self-test` 81/81。**注意 `RESULT` 行的"pass"指全部退出码 0 且自检通过**——有门禁按设计只能回 `SKIP`（缺 .NET SDK、暂存库陈旧）或 `NOT MEASURED`（单代际树），这类会单独打一行 `note: N gate(s) reported SKIP / NOT MEASURED`，并把该行标成 `skip`（2026-10-27 起；此前它们在汇总里显示成 `ok`，"22 条全绿"实际是 21 条 + 1 条什么都没做） |
 
+> **2026-12-22 补充读数**：本轮树在本机重新验证了不需要重打包的三项：`ctest` **49/49**、Python
+> **129 passed**、C# **net7.0 81/81 + net10.0 81/81**；上面 2026-10-23 的 wheel/nupkg 等行仍是那一轮的
+> 历史快照，没有用新数字回写旧记录。
+
 > **新的一步（本轮起必需）**：任何改动 `c_api.h` 声明的提交，都要在同一提交里跑
 > `python tools/check_bindings.py --emit-signatures` 重新生成签名基线。门禁只认"类型序列"，
 > **改参数名不会变红**（那是刻意留的自由），改类型/顺序/个数都会。
