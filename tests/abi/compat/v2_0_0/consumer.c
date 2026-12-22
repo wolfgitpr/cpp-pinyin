@@ -9,17 +9,16 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define CHECK(condition)                                                                              \
-    do {                                                                                              \
-        if (!(condition)) {                                                                           \
-            fprintf(stderr, "ABI v2.0.0 consumer failed at %s:%d: %s\n", __FILE__, __LINE__,           \
-                    #condition);                                                                      \
-            return 1;                                                                                 \
-        }                                                                                             \
-    } while (0)
+#define CHECK(condition)                                                                                               \
+    do {                                                                                                               \
+        if (!(condition)) {                                                                                            \
+            fprintf(stderr, "ABI v2.0.0 consumer failed at %s:%d: %s\n", __FILE__, __LINE__, #condition);              \
+            return 1;                                                                                                  \
+        }                                                                                                              \
+    }                                                                                                                  \
+    while (0)
 
-int main(int argc, char **argv)
-{
+int main(int argc, char **argv) {
     CHECK(argc >= 2);
     const char *root = argv[1];
     char user_dict[1024];

@@ -884,10 +884,13 @@ class Engine:
                 lib.cppp2_string_free(out)
 
     def is_polyphonic(self, hanzi: str) -> bool:
-        """True when the FIRST character of ``hanzi`` starts a phrase in this dialect's corpus.
+        """True when the FIRST character of ``hanzi`` is marked as a possible phrase start by the
+        dialect's lookup gate (built-in phrase-map bits OR user phrase-key starts).
 
-        Not "has several readings of its own": a single-reading character that opens a phrase
-        answers True. The authority is the ``Engine::isPolyphonic`` comment in the C++ header.
+        This is the permissive gate the query window uses, not an exact "opens a phrase" test and
+        not a reading count: a single-reading character marked as a start answers True, and a mark
+        can exist without a real phrase. The character is tested as given (no simplification here).
+        The authority is the ``Engine::isPolyphonic`` comment in the C++ header.
         """
         lib = _library()
         self._ensure_open()

@@ -46,16 +46,7 @@ namespace cpp_pinyin::v2
     };
 
     Registry::Registry() : impl_(std::make_unique<Impl>()) {
-        // Built-ins are registered HERE, in the constructor of every registry -- not as static
-        // objects and not behind a lazy singleton: whoever needs a registry declares one, and the
-        // object they get already knows the built-ins. That also keeps initialization thread-safe
-        // for a function-local registry (C++11 magic statics) and keeps the cost off programs that
-        // never resolve a dialect by id.
-        // Registered through add(), the same entry point every third-party dialect uses: one table, one
-        // insertion path, no special case. (Before 2026-10-04 this wrote impl_->creators directly, so the
-        // "the built-ins use the public registration entry too" claim in the playbook was simply false.)
-        // The return value is deliberately not checked here: a freshly constructed registry has an empty
-        // map by construction and both ids are non-empty literals.
+        // Built-ins are added through the same public add() path as third-party dialects.
         add("mandarin", [] { return std::make_shared<const Dialect>(detail::makeMandarinDialect()); });
         add("cantonese", [] { return std::make_shared<const Dialect>(detail::makeCantoneseDialect()); });
     }
@@ -111,14 +102,9 @@ namespace cpp_pinyin::v2
         EngineImpl engine;
     };
 
-    // R13 (docs/STABILITY.md section 4.5) + D4 (docs/DECISIONS.md section 4.1, the min_library handshake): the
-    // dictionary manifest is checked BEFORE any table is read. The check itself lives in the dict layer
-    // (`dict/DictManifest.{h,cpp}`) because it is a property of the DATA, not of this facade; what stays
-    // here are the two numbers that are this ENGINE's own answers:
-    //   * the data-format generation this library accepts -- the one definition `tools/check_bindings.py`
-    //     parses and compares against every shipped `format.txt`;
-    //   * the library's own version, from the build. Empty when a non-CMake build did not define it, in
-    //     which case the `min_library` dimension is skipped rather than guessed.
+    // The manifest is checked before any table is read (dict/DictManifest). kSupportedDictFormat is also
+    // parsed by tools/check_bindings.py against every shipped format.txt. An empty version (non-CMake build)
+    // skips the min_library check rather than guessing.
     constexpr int kSupportedDictFormat = 2;
 
     constexpr std::string_view kLibraryVersion =
@@ -148,14 +134,8 @@ namespace cpp_pinyin::v2
 
     Outcome<Engine> Engine::open(const Registry &registry, const std::filesystem::path &dictRoot,
                                  std::string_view dialectId) {
-        // The classification lives HERE, not at the C boundary (S11a). This layer is the one that
-        // knows whether the id resolved, so it is the one that says which kind of failure it is --
-        // and the C face only forwards `Error::code` / `Error::detail` instead of re-asking the
-        // registry (which would be a second, drifting authority).
-        //
-        // `Registry::resolve` calls the dialect's creator, i.e. the caller's own code. An exception
-        // out of it is a failure this library did not anticipate and does not swallow: it propagates
-        // to the caller unchanged, and the C boundary turns it into `Code::Internal`.
+        // Classification happens here (the C face forwards it). Exceptions from a caller's dialect creator
+        // propagate unchanged; the C boundary translates them to Code::Internal.
         std::shared_ptr<const Dialect> resolved = registry.resolve(dialectId);
         if (!resolved)
             return Error{Code::NotReady, "unknown dialect: " + std::string(dialectId)};
@@ -163,9 +143,6 @@ namespace cpp_pinyin::v2
         Engine engine(dialectId, std::move(resolved), dictRoot, {});
         if (!engine.usable())
             return Error{engine.m_errorCode, engine.reason()};
-        // No std::move here on purpose: `engine` is a local, and the return statement is one of the
-        // copy-initialization contexts in which it is already treated as an rvalue, so the move into
-        // `Outcome<Engine>` happens anyway. Spelling it out was redundant (-Wredundant-move).
         return engine;
     }
 
@@ -189,16 +166,10 @@ namespace cpp_pinyin::v2
     }
 
     Outcome<Result> Engine::query(std::string_view text, const EngineConfig &cfg) const {
-        // One check covers both states with no usable engine underneath: the dictionary never
-        // loaded, and the object was moved from (or built from an id that resolved to nothing).
-        // Both now answer `Code::NotReady` naming the reason, instead of an empty result that a
-        // caller cannot tell from a successful query that matched nothing (S11a).
+        // Unusable and moved-from engines both answer NotReady with a reason.
         if (!usable())
             return Error{Code::NotReady, reason()};
-        // The sentinel becomes a number in ONE place (core/Types.h `resolveStyle`): `EngineConfig{}`
-        // asks for whatever this dialect defaults to, so an empty config means the same thing here, in
-        // the C ABI and in both shells (C4/N27). A dialect that declares no styles falls back to 0 --
-        // exactly the numbering it had before its styles had names.
+        // One resolver for the default-style sentinel across C++, C and both shells.
         const int style = resolveStyle(cfg.style, defaultStyleOf(impl_->dialect.styles));
         const auto caps = detail::effectiveCaps(impl_->dialect, cfg);
         return withPostProcess(impl_->dialect,
@@ -209,10 +180,7 @@ namespace cpp_pinyin::v2
     Outcome<Result> Engine::query(const std::vector<std::string> &chars, const EngineConfig &cfg) const {
         if (!usable())
             return Error{Code::NotReady, reason()};
-        // N16: one element is one character, and that is a precondition, not a hint. The elements go
-        // straight into the u16 conversion (EngineImpl::query) and then into the segmentation, where a
-        // two-character element would be treated as one syllable -- silently. Refusing here keeps the
-        // mistake at the boundary, where the caller can still see which element it was.
+        // Each vector element must be exactly one Unicode code point.
         for (std::size_t i = 0; i < chars.size(); ++i) {
             if (!isSingleCodePoint(toU16(chars[i])))
                 return Error{Code::InvalidArgument,

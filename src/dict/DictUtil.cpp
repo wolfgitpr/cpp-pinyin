@@ -20,13 +20,8 @@
 
 namespace cpp_pinyin::v2
 {
-    // The ONE place a table is opened. Two sources share this face so the loaders below never learn which one
-    // they got (D3 of docs/DECISIONS.md section 4.1: the file on disk always wins over the embedded copy):
-    //   * the file on disk, whenever that path EXISTS -- an embedded copy must never shadow a real file, or a
-    //     stale resource directory would be silently ignored;
-    //   * otherwise, in a build that embeds the dictionaries, the copy compiled into the library.
-    // When neither applies the stream is not good(), which is exactly what every loader already reports as
-    // "could not load" with the file named in the engine's error text.
+    // Open a table from disk when the path exists (never shadowing it with an embedded copy), otherwise from
+    // the embedded tables when the build has them. A non-regular path yields a failed stream.
     static std::unique_ptr<std::istream> openFile(const std::filesystem::path &dict_dir) {
         std::error_code ec;
         if (std::filesystem::exists(dict_dir, ec)) {
@@ -62,10 +57,6 @@ namespace cpp_pinyin::v2
         return !key.empty() && !value.empty();
     }
 
-    // There used to be a `processFile<>` template here (the key/value double-handler version).
-    // Measured across the whole repository: zero call sites -- all three array loaders go through
-    // `processFileGeneric` below -- so it was dead code and was deleted.
-
     template <typename InsertFunc>
     static bool processFileGeneric(std::istream &file, const char &sep1, InsertFunc insertFunc) {
         if (!file.good()) {
@@ -80,21 +71,11 @@ namespace cpp_pinyin::v2
                 insertFunc(key, value);
                 parsed++;
             } else if (line.find_first_not_of(" \t\r\n") != std::string::npos) {
-                // C-05: a line with content that yields no entry used to be dropped in silence, so a
-                // truncated or mis-separated dictionary loaded "successfully" while missing rows.
-                // Measured before changing this: all ten shipped dictionaries have ZERO such lines
-                // (every non-blank line contains the ':' separator), so the only rows this can newly
-                // reject are rows that were already unusable. Third-party tables that carry comment
-                // lines will now fail loudly -- with the file name in lastError() -- instead of
-                // silently losing whatever they meant to contribute.
+                // Any non-blank line that yields no key/value entry makes the table invalid.
                 skippedNonBlank++;
             }
         }
-        // A file that opens but yields not a single entry is a malformed dictionary, not a valid
-        // empty one: reporting success there produced an engine that was "ready" with no knowledge
-        // at all. Reported as a load failure, the file name shows up in lastError().
-        // Since C-05 the same reasoning covers partially-broken files: "some rows parsed" is not
-        // "the file is fine" when other rows silently produced nothing.
+        // A table must have at least one valid row and no malformed non-blank rows.
         return parsed > 0 && skippedNonBlank == 0;
     }
 
@@ -187,12 +168,7 @@ namespace cpp_pinyin::v2
 
         std::string line, key, value;
         size_t parsed = 0;
-        // Same predicate as processFileGeneric, and it matters most HERE: this overload fills the merged
-        // phrase layer (phrases_dict.txt) and the user layer, where a dropped row used to be invisible -- the very
-        // same "# note" line fails the load of phrases_dict.txt but left this table "successfully"
-        // loaded, so one file's corruption was loud and the other's was silent. Measured before
-        // landing: every shipped dictionary has zero such rows (10 files / 73,032 rows, plus 1122
-        // third-party candidate corpora), so this cannot turn a good file into a rejected one here.
+        // Phrase tables reject malformed non-blank rows and empty readings just like processFileGeneric.
         size_t skippedNonBlank = 0;
         while (std::getline(*file, line)) {
             if (splitLine(line, sep1, key, value)) {
@@ -242,11 +218,8 @@ namespace cpp_pinyin::v2
                 resultMap[encodePhrasesKey(u16key)] = std::move(u8strlist);
             }
         }
-        // Deliberately NOT the `parsed > 0` rule processFileGeneric uses: an EMPTY user dictionary is
-        // legal here. data/dialects/cantonese/user_dict.txt ships as a 0-byte file, so treating "no
-        // entries" as a malformed dictionary would make the built-in Cantonese fail to load. The rule
-        // this file does follow is C-05's, one level up: rows that have content but yield no entry make
-        // the TABLE loaders fail, while a hand-written user file stays tolerant by design.
+        // Additional user layers may be empty (Cantonese ships a 0-byte user_dict.txt); callers that need a
+        // non-empty layer validate the result after this merge.
         return true;
     }
 }  // namespace cpp_pinyin::v2

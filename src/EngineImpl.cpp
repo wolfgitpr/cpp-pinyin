@@ -146,7 +146,7 @@ namespace cpp_pinyin::v2
         // rebuilt the structure on this path, per reading, and paid for it: 50 chars 7.0 -> 28.8 us,
         // 95 chars 13.8 -> 54.0 us, `readings()` 0.1 -> 1.2 us. The structure is not consulted here
         // -- a prepared-entry lookup would be a second indirection in the hot path, the shape that
-        // lost 9.7% in docs/PERFORMANCE.md 4.15.5.
+        // lost 9.7% in the historical benchmark recorded in docs/PERFORMANCE.md.
         return m_toneConverter.convert(pinyin, style, v_to_u, neutralTone5);
     }
 

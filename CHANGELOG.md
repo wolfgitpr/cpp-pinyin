@@ -11,10 +11,9 @@ so they cannot drift apart.
 
 ## [2.0.0] — 2026-10-30
 
-> **2.0.0 已发布**，tag `v2.0.0`。
-> 下面这一节就是 2.0.0 的完整说明，**发布当天只做一件事：把本节标题改成 `## [2.0.0] - YYYY-MM-DD`**，
-> 不要在这一天之前写上一个日期（2026-10-16 曾提前写死过一天，属记录错误，2026-10-18 改回本形态）。
-> 发布清单（要发一版时该做什么的唯一落点）在 docs/RELEASE_CHECKLIST.md（原 PLUGIN 文档第 6.7.11 节）；本文件的版本标题是其中的**第 ⑦ 处版本投影**，**由 `tools/check_version_tokens.py` 的第 10 轴自动核对**（2026-10-20 起）。
+> **2.0.0 已发布**，tag `v2.0.0`。下面这一节就是 2.0.0 的完整说明；上面的标题就是已发布后的形态（方括号版本号加日期）。
+> 记录备注：发布准备期间（2026-10-16）曾提前写死过一天，属记录错误，2026-10-18 改回未发布的预发布形态；正式发布时按发布清单改为已发布形态并打上 tag `v2.0.0`。
+> 发布清单（要发一版时该做什么的唯一落点）在 docs/RELEASE_CHECKLIST.md（原 PLUGIN 文档第 6.7.11 节）；本文件的版本标题是其中的**第 ⑦ 处版本投影**，由 `tools/check_version_tokens.py` 的第 10 轴核对标题里的版本、第 11 轴核对已打 tag 后的已发布形态（2026-10-20 起）。
 
 Version 2.0.0 is a rewrite rather than a release with additions. It turns the library into something you
 instantiate, gives it a C ABI, and builds Python and C# shells on that ABI. The public C++ and C surfaces are

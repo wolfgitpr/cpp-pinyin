@@ -11,19 +11,19 @@
 #if defined(_MSC_VER) && !defined(__clang__)
 #define TYPE_TAG(x) "type-not-probed-by-msvc-c"
 #else
-#define TYPE_TAG(x)                                                                                   \
-    _Generic((x),                                                                                     \
-        int32_t: "int32_t",                                                                           \
-        size_t: "size_t",                                                                             \
-        char *: "char*",                                                                              \
-        const char *: "const char*",                                                                  \
-        const char *const *: "const char*const*",                                                      \
-        const cppp2_syllable *: "const cppp2_syllable*",                                              \
-        cppp2_engine *: "cppp2_engine*",                                                              \
-        cppp2_registry *: "cppp2_registry*",                                                          \
-        cppp2_error *: "cppp2_error*",                                                                \
-        cppp2_style *: "cppp2_style*",                                                                \
-        cppp2_segment *: "cppp2_segment*",                                                            \
+#define TYPE_TAG(x)                                                                                                    \
+    _Generic((x),                                                                                                      \
+        int32_t: "int32_t",                                                                                            \
+        size_t: "size_t",                                                                                              \
+        char *: "char*",                                                                                               \
+        const char *: "const char*",                                                                                   \
+        const char *const *: "const char*const*",                                                                      \
+        const cppp2_syllable *: "const cppp2_syllable*",                                                               \
+        cppp2_engine *: "cppp2_engine*",                                                                               \
+        cppp2_registry *: "cppp2_registry*",                                                                           \
+        cppp2_error *: "cppp2_error*",                                                                                 \
+        cppp2_style *: "cppp2_style*",                                                                                 \
+        cppp2_segment *: "cppp2_segment*",                                                                             \
         default: "UNEXPECTED_TYPE")
 #endif
 
@@ -34,13 +34,12 @@
 #endif
 
 #define REPORT_STRUCT(T) printf("struct %s size=%zu align=%zu\n", #T, sizeof(T), ABI_ALIGNOF(T))
-#define REPORT_FIELD(T, F)                                                                            \
-    printf("field %s.%s offset=%zu size=%zu type=%s\n", #T, #F, offsetof(T, F),                       \
-           sizeof(((T *)0)->F), TYPE_TAG(((T *)0)->F))
+#define REPORT_FIELD(T, F)                                                                                             \
+    printf("field %s.%s offset=%zu size=%zu type=%s\n", #T, #F, offsetof(T, F), sizeof(((T *)0)->F),                   \
+           TYPE_TAG(((T *)0)->F))
 #define REPORT_ENUM(NAME, VALUE) printf("enum %s value=%d\n", #NAME, (int)(VALUE))
 
-int main(void)
-{
+int main(void) {
     REPORT_STRUCT(cppp2_error);
     REPORT_FIELD(cppp2_error, code);
     REPORT_FIELD(cppp2_error, reserved_0);

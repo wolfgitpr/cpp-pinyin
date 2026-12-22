@@ -29,7 +29,7 @@ target_compile_features(DumpEquivalence PRIVATE cxx_std_17)
 # 2024 history, so the 2026-09 revisions that the digests were recorded against are not in this
 # repository at all. The recipe is kept because it records what was actually done at the time, and it is
 # annotated because anyone pasting it gets "unknown revision" -- a recipe that cannot be run has to say so
-# where it is written. docs/REQUIREMENTS.md:176 already carries the same warning; this comment did not.
+# where it is written. docs/PERFORMANCE.md records the current measurement caveat.
 #   git worktree add <tmp> 8e992bc^          # "unknown revision" here -- see above
 #   dump_equivalence <tmp>/data/dialects <tmp>/tests/data/verified/source --expect b871e3b7... --quiet
 # Dated records quoting the old digest/byte count: process ledgers that are not in this tree

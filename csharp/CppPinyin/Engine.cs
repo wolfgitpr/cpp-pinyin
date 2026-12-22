@@ -532,9 +532,10 @@ namespace CppPinyin2
         }
 
         /// <summary>
-        /// Whether the FIRST character of <paramref name="hanzi"/> starts a phrase in this dialect's corpus --
-        /// the predicate the C ABI documents as <c>cppp2_is_polyphonic</c>. It is NOT "the character has more
-        /// than one reading of its own": a single-reading character that opens a phrase answers <c>true</c>.
+        /// Whether the FIRST character of <paramref name="hanzi"/> is marked as a possible phrase start by
+        /// the dialect's lookup gate (built-in phrase-map bits OR user phrase-key starts) -- the predicate
+        /// <c>cppp2_is_polyphonic</c> forwards to. It is a permissive query-window gate, not an exact "opens
+        /// a phrase" test and not a reading count; the character is tested as given.
         /// </summary>
         public bool IsPolyphonic(string hanzi)
         {
