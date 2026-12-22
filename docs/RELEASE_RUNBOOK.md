@@ -17,14 +17,16 @@
 
 | 步骤 | 命令 | 判据 |
 |---|---|---|
-| 0.1 要发的这棵树跑过 CI | `test_runner` 全绿 + `workflow_dispatch` 一次 `release_prep` | `RELEASE_CHECKLIST.md` §0b 的三条：**套件链已跑过；`release_prep` 仍未跑** |
+| 0.1 要发的这棵树跑过 CI | `test_runner` 全绿 + `workflow_dispatch` 一次 `release_prep` | 两个工作流对**这棵树**都有结论；历史记录见 `RELEASE_CHECKLIST.md` §0b |
 | 0.2 版本链一致 | `python tools/check_version_tokens.py` | PASS（0 finding） |
 | 0.3 三腿构建与全量测试 | `cmake --preset default\|msvc\|clang` → `--build` → `ctest` | 各自 49/49 |
-| 0.4 门禁全家桶 | `python tools/run_all_gates.py --with-build` | 20/20，含各自 self-test |
+| 0.4 门禁全家桶 | `python tools/run_all_gates.py --with-build` | 22/22，含各自 self-test（条数权威为门禁脚本） |
 
-### 0.5 `release_prep` 的第一次 dispatch：填什么、会出什么、哪里是首次见分晓
+### 0.5 `release_prep` 的第一次 dispatch：历史记录（2026-12-22 状态更新）
 
-`release_prep.yml` 只有 `workflow_dispatch` 一个触发口，`inputs` 只有一个 `tag`。第一次跑之前照这张表核一遍。
+`2.0.0` 已发布；`release_prep.yml` 已有 2026-10-30 的运行记录（见 `RELEASE_CHECKLIST.md` §0b）。现行
+`workflow_dispatch` 有 `tag` 与 `pool` 两个输入，`pool` 默认开；`csharp_pool` 在同一台机器重打三个 RID
+再合池。下面保留第一次 dispatch 前的记录；下一次发版以当前 workflow 输入表为准。
 
 **填什么**
 
@@ -150,4 +152,3 @@ vcpkg 的"接受任意哈希"，端口在那个状态下是不能发布的。
 - 表里出现的数字要能自己核对：`49/49` 指 `ctest` 的条目数，`22/22` 指 `run_all_gates` 的**门禁条数**。
   门禁条数自 2026-10-27 起也在 `check_doc_claims` 的核对范围内（`gate-total` 轴），但它**只认
   `all N gates pass` 这一种写法**，写成 `N/N` 的认不出 ⇒ 写门禁条数时用前一种措辞。
-

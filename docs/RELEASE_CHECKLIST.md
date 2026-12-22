@@ -19,10 +19,12 @@
 
 - **套件链 `test_runner.yml` 已真跑过并全绿。** 运行记录、job 清单与它覆盖的平台见 `docs/STABILITY.md` 的
   §0.1（**单一落点，本节不复制**）⇒ "CI 会拦住"这一层已从配置层推断变成证据。
-- **发布预备 `release_prep.yml` 一次都没跑过**（该文件头部自述，`docs/STABILITY.md` §0.1 同记）。而 PyPI 的
-  manylinux 轮子、NuGet 的三个单 RID 包与池化包**只有它会产出** ⇒ 两个渠道此刻仍无产物来源。
-- **上一轮全绿不覆盖"要发的那棵树"。** ⇒ 发版动作的第 0 步是**在要打标签的同一棵树上重跑一轮
-  `test_runner`、并 `dispatch` 一次 `release_prep`，把两个结论写回本节**，再开始下面任何一条。
+- **2026-12-22 状态更新**：`2.0.0` 已发布（tag `v2.0.0`，见 `CHANGELOG.md`）。`release_prep.yml` 也不再是
+  "从未运行"：文件头记录了 2026-10-30 的 dispatch `40997899480`、`41000190476`；现行 workflow 有 `tag`
+  与 `pool`（默认开）两个输入，`csharp_pool` 在同一 runner 重打三个 RID 再合池。下文 §6/§7/§8 保留的是
+  发布前的历史快照；发下一版时以当前 workflow 与本文件的验收要求为准。
+- **上一轮全绿不覆盖"要发的那棵树"。** ⇒ 发版动作的第 0 步仍是在要打标签的同一棵树上重跑一轮
+  `test_runner`、并 `dispatch` 一次 `release_prep`，把两个结论写回本节，再开始下面任何一条。
 
 **0c. 出厂测试语料的许可仍是 `UNRESOLVED`（`[事实]`；2026-10-27 用户裁决：保持未定，但必须显著标注）。**
 四个准确率夹具（`tests/data/verified/{mandarin,cantonese}_{tone,untone}.txt`）的 `#!meta` 里，`license`
@@ -97,7 +99,8 @@ Mach-O。**⇒ 缺的是接线，不是机器**：把该脚本挂到 macos 腿�
 （唯一真相源），`check_wheel.py` 会解析它并拒绝 METADATA 里写着旧下限的轮子——**实测**：改完拿旧轮子跑，
 `check_wheel.py` 当场红（"does not declare 'Requires-Python: >=3.9'"），重建后转绿。
 
-**4-bis. 2026-10-23 本机实测读数（Windows x64，从 `0b4f46b` 重建）**——`2.0.0` 待发布状态的最新一组数：
+**4-bis. 2026-10-23 发布包快照（Windows x64，从 `0b4f46b` 重建）**——打包产物的历史实测记录；
+不重新打包的当前三套件读数见下方 2026-12-22 补充：
 
 | 环节 | 读数 |
 |---|---|
@@ -191,7 +194,7 @@ import 就会执行 `setup()`），并新增两条自检：METADATA 里写别的
 并继续标注未实测），不是技术缺口 —— **2026-10-10 用户已就此拍板：取"改成可实测的 3.9"那一支**
 （见本节 §5 开头）。
 
-**6. 跨平台支撑现在的总账（2026-10-09 收口核对；一行一个可核对的单项）**
+**6. 跨平台支撑的历史总账（2026-10-09 收口核对，后有两处日期更正；最新状态见 §0b 与 `docs/STABILITY.md` §0.1）**
 
 | 项 | 状态 | 最硬的凭据 | 权威落点 |
 |---|---|---|---|
@@ -221,7 +224,8 @@ import 就会执行 `setup()`），并新增两条自检：METADATA 里写别的
 | 产物来源 | wheel 与 nupkg 重建自压缩后的 `v2` 树；**具体提交只写在产物内**的 `_version.py`（`__commit__`；由 `build_native.py` 生成，不入库） | 文档里不写哈希：写完这一行，`HEAD` 就已经不是它了——历史压缩也会让旧产物里的哈希失效，所以重建与压缩必须连着做 |
 | 复验结果 | `check_wheel.py` **PASS**（逐字节）；`check_bindings.py --wheel` **PASS**；`check_bindings.py --nupkg` **PASS**（8+8 词典文件） | 三个命令都在本机跑过 |
 
-> 下表是 **2026-10-21** 的读数，保留为历史；上方 2026-10-23 的块是最新一次实测。
+> 下表是 **2026-10-21** 的读数，保留为历史。上方 2026-10-23 的块保持完整的发布包级快照；
+> 当前树只重跑的三套件读数以紧随其后的 2026-12-22 补充为准。
 
 | 项 | 2026-10-21 本机实测 | 命令/证据 |
 |---|---|---|
@@ -245,7 +249,8 @@ clone 打死三个查历史的门禁、`nm -D` 只有 GNU 有、clang-format 18 
 **真因**修掉并各自留了控制项；本机按 CI 的形状复验过（干净检出 + `ctest -j8` + 按 `cd python` 打的 wheel）。
 **2026-10-23 那条链已经全绿**（运行记录、job 清单与覆盖面见 `docs/STABILITY.md` §0.1，本节不复制），
 所以"Linux 运行时 / macOS 运行时 / ASan 腿 / manylinux 容器只有 CI 能证"这一句说的是**证据来源**，不再
-意味着"还没有证据"——**唯一仍然没有证据的是 `release_prep`（发布预备）**，它一次都没跑过。
+意味着"还没有证据"——截至 2026-10-27 唯一仍然没有证据的是 `release_prep`（发布预备），它一次都没跑过
+（2026-10-30 后的运行记录见 §0b）。
 
 其中两条当时看着像打包代码坏了、其实是口径坏了的：C# 记录的本机库名必须**不带版本号**（CMake 在 macOS 上产出
 `libcpp-pinyin2.2.0.0.dylib`，加载器自己拼扩展名，所以记录值只能是 `libcpp-pinyin2`）；wheel 的许可证文本有
@@ -256,11 +261,11 @@ clone 打死三个查历史的门禁、`nm -D` 只有 GNU 有、clang-format 18 
 
 **7.1 现状（已存在，勿重复造）**：`.github/workflows/test_csharp.yml` 已有 3 平台矩阵
 `win-x64`（windows-latest）/ `linux-x64`（ubuntu-latest）/ `osx-arm64`（macos-latest）——各自构建原生库 →
-生成 `version.props`/`BuildInfo.g.cs` → `dotnet test`（net7.0 与 net10.0 各 54/54）→
+生成 `version.props`/`BuildInfo.g.cs` → `dotnet test`（两个目标框架跑同一套件；当前读数以测试运行与 `docs/STABILITY.md` 为准）→
 `dotnet pack -p:CppPinyinRid=<该腿的 rid>` → `check_bindings.py --nupkg --rid <该腿的 rid>`
 
 > ⚠️ **`CppPinyinNativeDir` 必须传绝对路径**（2026-10-23 实测）：csproj 里的`$(CppPinyinNativeDir)\*cpp-pinyin2.dll` 是**相对项目文件目录**（`csharp/CppPinyin/`）解析的，传 `python\cpp_pinyin2\_native` 会拼成 `csharp/CppPinyin/python/...`，于是拿到那句 `no cpp-pinyin2 native library in ...` —— 而库其实好好地躺在你指的地方。（带 tag 时另传
-`--tag`）→ 上传 artifact。**只有 Windows 腿在开发机上实测过**；Darwin 与 Linux 腿从未运行（文件头部自述）。
+`--tag`）→ 上传 artifact。早期只有在 Windows 开发机上的实测；2026-10-23 起 CI 已运行三平台 C# 矩阵（见 `docs/STABILITY.md` §0.1）。
 
 **7.2 一个包只带一个 RID —— 这是设计，不是缺陷**：`CppPinyinRid` 故意无默认值
 （`CppPinyin.csproj`：猜一个 rid 会产出"装得上、加载不了"的包），而 `check_bindings.py --rid` 会断言
@@ -335,7 +340,7 @@ foreach ($d in @('.tmp\repro-a', '.tmp\repro-b')) {
 
 ---
 
-**8. 三个渠道的就绪状态（2026-10-21 新增：一页齐平，别再靠翻四处；2026-10-27 更正：vcpkg 端口已于 2026-10-23 移除，那个"四"不再成立）**
+**8. 三个渠道的历史就绪快照（2026-10-21 新增；本表是 2026-10-23 本机快照，之后的发布/CI 事实见 §0b 与 `CHANGELOG.md`）**
 
 写这一节的原因：发版面分散在三个生态系统里（vcpkg 移出后由四变三），各自的"还差什么"以前只写在各自的文件里，发版时要翻三处才
 拼得出来。下表每一行的**本机实测**都是真跑过的，**未实测**的一律写明，不写成"已支持"。

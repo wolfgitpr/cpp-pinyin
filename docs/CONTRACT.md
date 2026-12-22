@@ -16,16 +16,15 @@ before anyone relies on it.
 
 ## 1. Stability policy
 
-- **The C ABI only grows inside 2.x.** Symbols may be added; shapes may gain a trailing member only
-  through the documented `struct_size` growth rule; nothing is removed or reordered within 2.x.
-- **Output structs never gain a member inside 2.x.** `cppp2_result`, `cppp2_segment`, `cppp2_syllable`,
-  `cppp2_style` and `cppp2_error` are filled BY the library into memory the caller walks with its own
-  `sizeof`; they carry no `struct_size`, so appending a field would change their stride under every
-  already-compiled binding with nothing able to detect it. A new output field therefore waits for 3.0
-  (where the generation token changes anyway) or arrives as a new function. The two `*_opts` structs are
-  the only ones that grow, and only through the `struct_size` rule -- with the `reserved_*` member
-  claiming the declaration's trailing padding first (S9c: an append that landed in that padding was read
-  as the caller's uninitialised bytes).
+- **The 2.0 C ABI is unreleased and makes no cross-version compatibility promise yet.** The shape and
+  growth rules are those written in `include/cpp-pinyin2/ext/c_api.h`; the six frozen lists below guard
+  the declarations in this tree, not a compatibility promise to an earlier binary.
+- `cppp2_query_opts` and `cppp2_tone_sandhi_opts` are caller-sized with `struct_size`; only fields the
+  declared size covers are read or written. Output structs (`cppp2_result`, `cppp2_segment`,
+  `cppp2_syllable`, `cppp2_style`, `cppp2_error`) carry no `struct_size`, so a consumer must rebuild
+  against the matching header when it upgrades. Their `reserved_*` fields explicitly claim padding for
+  future layout work (S9c) instead of leaving an implicit hole; they are not options and promise no
+  cross-version binary compatibility.
 - **Source compatibility for C++** is the goal; **binary compatibility for C++ is not promised.**
   The user's ruling is explicit: API compatibility only, no binary compatibility. Rebuild against
   the new headers.
@@ -52,7 +51,7 @@ before anyone relies on it.
 `write_basic_package_version_file(... COMPATIBILITY SameMajorVersion)` call (root `CMakeLists.txt`,
 in the install section) and is exercised by the install gate
 (`tests/install/check_install_consumer.cmake`), which configures a 1.x probe and requires it to be
-refused. The four lists are at the paths above.
+  refused. The six lists are at the paths above.
 
 - **Naming:** the library lives in the `cpp_pinyin` namespace, and `cpp_pinyin::v2::Engine` is the
   daily spelling of its entry type. Public headers are included as `<cpp-pinyin2/...>`; each header
@@ -166,7 +165,8 @@ not part of the contract and lives in the review record, not here.) `StyleDecl` 
 - Row syntax is `key:value`, with `:` and `,` as the separators; the format is the same for the
   C, C++ and both binding faces because there is one loader.
 - A dialect must supply its reading normaliser (`normalizeReading`); it is never optional.
-- An **empty table is a load failure**, not an empty dialect.
+- An empty **required core table** is a load failure; the optional `user_dict.txt` may be empty or absent
+  (an empty user layer is legal, and a shipped dialect may carry a zero-byte one).
 
 *STATUS: live (the loader is one implementation; the C face reaches it through `cppp2_open`).*
 
@@ -174,8 +174,11 @@ not part of the contract and lives in the review record, not here.) `StyleDecl` 
 
 - **C++**: the full surface -- dialects, styles by name or alias, readings with `spelling`,
   structured results, derivation, callbacks.
-- **C ABI**: dialects, styles by number, queries, readings, dictionary loading, the style list.
-  Structured C++ types (`Syllable`, `Segment`) are not visible; the C face mirrors what it needs.
+- **C ABI**: the exported surface is the single list in `include/cpp-pinyin2/ext/c_api.h` (mirrored by
+  `tests/abi/expected_c_api_symbols.txt`): queries with optional structured `cppp2_syllable` /
+  `cppp2_segment` views, tone sandhi and conversion, syllable rendering, readings, simplified/polyphonic
+  helpers, dialect/style discovery and dictionary loading including the `_ex` error-detail entry points.
+  C++ value types are not exposed directly; the C face mirrors what it needs.
 - **Python**: one-to-one with the C ABI, plus the conveniences the package documents.
 - **No input-length cap, and the cost is the caller's business.** A query materialises one `Segment` per
   character; the C face presents a parallel `cppp2_result` view over those rows and their strings instead of

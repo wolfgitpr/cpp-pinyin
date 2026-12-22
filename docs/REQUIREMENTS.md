@@ -6,7 +6,8 @@
 > | 主题 | 权威文档 |
 > |---|---|
 > | 性能数字、测量协议、否决记录 | **`docs/PERFORMANCE.md`** |
-> | 目标架构、决策台账 D1–D23、验收线 AC-1..5 / AC-9（**编号 AC-6..8 在本仓没有任何记录**；AC-10 见 `docs/NEW_DIALECT_PLAYBOOK.md` §5） | **`docs/DECISIONS.md`** §6 |
+> | 现行决策登记与裁定（本文件 §6 的旧 D1–D23 索引已退役，只供查史） | **`docs/DECISIONS.md`** §1 / §2.1 |
+> | 验收线 AC-1..5 / AC-9（**编号 AC-6..8 在本仓没有任何记录**；AC-10 见 `docs/NEW_DIALECT_PLAYBOOK.md` §5） | **`docs/DECISIONS.md`** |
 > | 测试集清单、判据缺陷、缺陷编号 | `docs/STABILITY.md` §0（门禁与用例清单） |
 > | 未实现的功能需求（待排期） | 本文件 §5 与 `docs/DECISIONS.md` §8（"明确不做"） |
 >
@@ -459,9 +460,10 @@ cd <pinyin-makedict>; powershell -File tools/check_drift.ps1 -CppPinyinRoot <cpp
 **跨仓口径分层（别混用）**：本仓 `data/dialects` 与词典仓生成物的"逐字节"判定**只在** `check_drift.ps1`；
 归因（内容 vs 顺序）在词典仓 `tools/compare_dict_dirs.py`。三者的职责边界见 `tools/check_drift.ps1` 的文件头（字节权威）与 `tools/compare_dict_dirs.py` 的模块注释（原总表所在的 `docs/REPO_LAYOUT.md` 已于 2026-10-23 删除）。
 
-## 6. 决策台账索引（D1–D23）
+## 6. 退役决策台账索引（D1–D23；仅历史，不是现行 D 号含义）
 
-**权威在 `docs/DECISIONS.md`**，本文件**不复制结论**（避免副本漂移）。仅给主题索引，便于定位：
+下表是已退役的 `REFACTORING.md` D1–D23 系列的主题索引，与 `docs/DECISIONS.md` 现行表中同号的 D 项不是同一含义。
+引用 1..23 时请写"退役 D 号系列"；现行裁定只查 `docs/DECISIONS.md`。
 
 | D | 主题 | 一句话 |
 |---|---|---|

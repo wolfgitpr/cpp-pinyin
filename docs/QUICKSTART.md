@@ -14,9 +14,9 @@
 2. **平台状态**（截至 2026-10-27，详见 `docs/RELEASE_CHECKLIST.md` §6 与 `docs/STABILITY.md` §0.1）：
    | 平台 | 状态 |
    |---|---|
-   | Windows x64 | ✅ 已实测（含现成 wheel / nupkg）；⚠️ CI 的 windows 腿**不跑** `InstallConsumerSmoke`（判词见 `docs/DECISIONS.md` 的 D45） |
+   | Windows x64 | ✅ 已实测（含现成 wheel / nupkg）；CI 的 windows 腿已恢复运行 `InstallConsumerSmoke`（2026-10-27 撤除排除，判词见 `docs/DECISIONS.md` D45） |
    | Linux x86_64 / aarch64 | ✅ 能构建：脚本在板上跑过，**CI 也跑过**（2026-10-22 起，构建与 `linux`/`linux-sanitizers` 两条腿；测试侧的修复见 `docs/RELEASE_CHECKLIST.md` §6） |
-   | macOS | ✅ CI **每轮**构建 macOS 轮子并做无编译无索引装机冒烟（`test_python.yml` 的 macos 腿），`ci.yml` 的 macos 腿还跑全量 `ctest`；⚠️ **二进制面未验**：`lipo`/`LC_LOAD_DYLIB`/`@rpath` 那五项检查的脚本没有接线，且 `release_prep` 不产 macOS 轮子 ⇒ 别读成"有发布用的 macOS 包" |
+   | macOS | ✅ CI 构建 macOS 轮子并做无编译无索引装机冒烟（`test_python.yml` 的 macos 腿），`ci.yml` 的 macos 腿还跑全量 `ctest` 并已接线调用 `ci_macos_verify.sh`（`lipo`/`LC_LOAD_DYLIB`/`@rpath` 五项检查）；`release_prep` 不产 macOS 轮子 ⇒ 别读成"有发布用的 macOS 包" |
 3. **词典要能被找到**：库本身**不含**默认词典路径（`Engine::open` / `cppp2_open` 都要求显式路径）。
    谁能替决定，优先级是固定的：
 
@@ -130,14 +130,15 @@ ni3 hao3 shi4 jie4
 **三个必须知道的坑**：
 
 - **`close()` 之后不能再查询**（会抛 `ValueError`）；进程里长期复用一个引擎，别每次新建。
-- **`span.text` 是"跨段"不是"字符"**：连续 ASCII 字母/数字是一个 span。要逐字对齐，自己按
-  `len(span.text)` 摊平；Σ`span.text` 恒等于输入。
+- **`span.text` 是"跨段"不是"字符"**：连续 ASCII **字母**是一个 span，数字各自成段，空白不产出行。
+  默认（保留失败行）拼接所有 `span.text` 等于去掉空白后的输入；`OnError.DROP` 会丢弃失败段。逐字对齐请按原文自行跳过空白。
 - **失败要看 `failure_kind`，不是"`syllables` 空不空"**：`failure_kind` 是 int，`0` = 成功
   （`code_text()` 给措辞）；不请求结构时 `syllables` 本来就是空的。
 
-**变调是显式的一步**（不是风格的副作用）：`engine.tone_sandhi("你好")` → `["ni2", "hao3"]`，
-`engine.tone_sandhi("不是")` → `["bu2", "shi4"]`。C++ 侧是 `cpp_pinyin::v2::applyMandarinToneSandhi(result, opts)`
-（`core/ToneSandhi.h`），C# 侧是 `engine.ToneSandhi(...)`。粤语没有这套规则。
+**变调是显式的一步**（不是风格的副作用），返回的仍是 `Segment` 列表，且只有 TONE3 这类数字声调会被改写：
+`to_text(engine.tone_sandhi("你好", style=Style.TONE3))` → `"ni2 hao3"`。C++ 侧是
+`cpp_pinyin::v2::applyMandarinToneSandhi(result, opts)`（`core/ToneSandhi.h`），C# 侧是
+`engine.ToneSandhi("你好", Style.Tone3).ToText()`。粤语没有这套规则。
 
 ---
 
@@ -151,11 +152,12 @@ python csharp/tools/emit_build_info.py --native build/bin/libcpp-pinyin2.dll
 ```
 
 ```csharp
-using CppPinyin;
+using System;
+using CppPinyin2;
 
 using (var engine = new Engine("mandarin"))         // 包内自带词典；可传第二个参数覆盖
 {
-    Console.WriteLine(engine.QueryText("你好世界", Style.Tone3));   // ni3 hao3 shi4 jie4
+    Console.WriteLine(engine.Query("你好世界", Style.Tone3).ToText());   // ni3 hao3 shi4 jie4
 
     foreach (var span in engine.Query("你好世界", Style.Tone3, includeCandidates: true))
     {
@@ -177,7 +179,7 @@ using (var engine = new Engine("mandarin"))         // 包内自带词典；可�
 | `import cpp_pinyin2` 报"native library directory is missing" | 包没被 `python/tools/build_native.py` 装配过；跑一次它（它会写 `_native/` 与 `_version.py`，两者都不入库） |
 | `cpp_pinyin2` 装在 Python 3.8 上装不上？ | 这是**有意的**：声明的下限是 `>=3.9`（唯一权威是 `python/setup.py`），且 3.9–3.13 实测过（板上每个解释器都装了同一个 wheel），3.8 从未被当作下限实测过 |
 | 想加方言 / 改读音 | 见 `docs/NEW_DIALECT_PLAYBOOK.md`；自定义词典用 `loadUserDict` / `load_user_dict`（**非线程安全，见函数文档**） |
-| `query()` 拿到的顺序和 pypinyin 不一致 | 候选按词典顺序（本仓口径），pypinyin 另有一套；差异清单见 `docs/API_zh.md` |
+| `query()` 拿到的顺序和 pypinyin 不一致 | 候选按词典顺序（本仓口径），pypinyin 另有一套；本库不承诺逐项等价 |
 
 ---
 
@@ -200,16 +202,12 @@ Chinese above, English below. The two halves correspond one to one.
 
 1. **Three surfaces, one engine**: the C++ library (installed with CMake), the Python package and the C# package all
    drive the same engine over the same C ABI, so they speak the same way: registry / open / config / query.
-2. **Platform status** (as of 2026-10-27; details in `docs/RELEASE_CHECKLIST.md` section 6 and `docs/STABILITY.md`
-   section 0.1): Windows x64 is measured end to end, and the CI windows leg runs `InstallConsumerSmoke` with the
-   rest of the suite again -- the exclusion that used to skip it was withdrawn on 2026-10-27 (D45 in
-   `docs/DECISIONS.md` keeps the history, including that the fix's first runner evidence is the next Windows run,
-   not a green record that already exists); Linux x86_64/aarch64 build, have run on real hardware, and their CI
-   legs run on GitHub; macOS **is** built and its wheel installed and smoke-tested by CI on every run, and since
-   2026-10-27 its binary surface is checked too (`lipo` / `LC_LOAD_DYLIB` / `@rpath`, via
-   `python/tools/ci_macos_verify.sh` wired into the macOS job) -- that step has not run yet, so its first result
-   is evidence, not confirmation; `release_prep` still produces no macOS wheel -- do not read any of this as
-   "a macOS package can be released".
+2. **Platform status** (details in `docs/RELEASE_CHECKLIST.md` section 6 and `docs/STABILITY.md` section 0.1):
+   Windows x64 is measured end to end and the CI windows leg runs `InstallConsumerSmoke` again (exclusion
+   withdrawn 2026-10-27, D45); Linux x86_64/aarch64 build and run their CI legs; macOS builds its wheel and
+   runs the install smoke in CI, runs full `ctest`, and calls `python/tools/ci_macos_verify.sh` for the
+   `lipo` / `LC_LOAD_DYLIB` / `@rpath` checks. `release_prep` still produces no macOS wheel -- do not read
+   any of this as "a macOS package can be released".
 3. **The dictionaries have to be findable**: the library ships no implicit dictionary path. Through
    `find_package` it is `CPP_PINYIN2_DICT_DIR` (set by `cpp-pinyin2Config.cmake` to `share/cpp-pinyin2/dict`);
    the Python and C# packages carry a copy; a source build has to
@@ -261,16 +259,17 @@ for span in engine.query("你好世界", style=Style.TONE3, include_candidates=T
 Three traps worth knowing before you write code:
 
 - **No querying after `close()`** (`ValueError`); reuse one engine per process instead of making one per call.
-- **`span.text` is a SPAN, not a character** -- a run of ASCII letters/digits is one span. Flatten by
-  `len(span.text)` for per-character work; the spans always concatenate back to the input.
+- **`span.text` is a SPAN, not a character** -- a run of ASCII **letters** is one span, digits are separate
+  spans, and whitespace produces no row. With the default error mode the spans concatenate to the input
+  minus skipped whitespace; `OnError.Drop` removes failed rows. Skip whitespace yourself for byte alignment.
 - **Test failure with `failure_kind`, not with "is `syllables` empty"**: `failure_kind` is an int, `0` = OK
   (`code_text()` is the wording authority), and `syllables` is legitimately empty when structure was not asked
   for.
 
-**Tone sandhi is an explicit step**, not a side effect of a style: `engine.tone_sandhi("你好")` yields
-`["ni2", "hao3"]` and `engine.tone_sandhi("不是")` yields `["bu2", "shi4"]`. In C++ it is
-`cpp_pinyin::v2::applyMandarinToneSandhi(result, opts)` (`core/ToneSandhi.h`); in C#, `engine.ToneSandhi(...)`.
-Cantonese has no such rules.
+**Tone sandhi is an explicit step**, not a side effect of a style, and it still returns `Segment` rows.
+Only digit-tone styles such as TONE3 are rewritten: `to_text(engine.tone_sandhi("你好", style=Style.TONE3))`
+is `"ni2 hao3"`. In C++ it is `cpp_pinyin::v2::applyMandarinToneSandhi(result, opts)` (`core/ToneSandhi.h`);
+in C#, `engine.ToneSandhi("你好", Style.Tone3).ToText()`. Cantonese has no such rules.
 
 ## 3. C# / .NET
 
@@ -281,11 +280,12 @@ python csharp/tools/emit_build_info.py --native build/bin/libcpp-pinyin2.dll
 ```
 
 ```csharp
-using CppPinyin;
+using System;
+using CppPinyin2;
 
 using (var engine = new Engine("mandarin"))
 {
-    Console.WriteLine(engine.QueryText("你好世界", Style.Tone3));   // ni3 hao3 shi4 jie4
+    Console.WriteLine(engine.Query("你好世界", Style.Tone3).ToText());   // ni3 hao3 shi4 jie4
 }
 ```
 
@@ -300,7 +300,7 @@ never hardcode its name: MinGW produces `libcpp-pinyin2.dll`, MSVC produces `cpp
 | `import cpp_pinyin2` says the native directory is missing | The package was never assembled by `python/tools/build_native.py`; run it (it writes `_native/` and `_version.py`, neither tracked) |
 | Python floor question | The floor is `>=3.9`, and 3.8 will not install **on purpose**: 3.9-3.13 are measured (one wheel installed in each), while 3.8 never was -- it could only ever be asserted |
 | Adding a dialect or overriding readings | `docs/NEW_DIALECT_PLAYBOOK.md`, plus `loadUserDict` / `load_user_dict` (not thread safe -- see the docstrings) |
-| Candidate order differs from pypinyin | Order follows this library's dictionary; `docs/API_zh.md` records the differences |
+| Candidate order differs from pypinyin | Order follows this library's dictionary; no item-by-item equivalence with pypinyin is promised |
 
 ## 5. Where next
 

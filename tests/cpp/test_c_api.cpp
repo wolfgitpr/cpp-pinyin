@@ -869,8 +869,8 @@ TEST_CASE("C ABI: strings we hand out are ours to free, and are not shared", "[c
     cppp2_engine *h = cppp2_open(nullptr, "mandarin", dir.string().c_str(), nullptr);
     REQUIRE(h != nullptr);
 
-    // Two results in flight at once: freeing one must not disturb the other (each result owns
-    // its own copies rather than pointing into engine state).
+    // Two results in flight at once: freeing one must not disturb the other (each result has its own
+    // ResultOwner, so neither aliases the other's rows or any engine state).
     cppp2_result *a = nullptr;
     cppp2_result *b = nullptr;
     REQUIRE(cppp2_query(h, "你好世界", nullptr, &a) == CPPP2_OK);
@@ -905,8 +905,8 @@ TEST_CASE("C ABI: the structured reading is opt-in, and one span is one syllable
     // The engine is opened with .value(), which throws if it fails -- an "is it ready"
     // assertion here would be vacuous.
 
-    // Two ASCII/digit runs, the space between them and four hanzi -- the ASCII runs and the space are
-    // spans of their own, and it is exactly those that must not enter the syllable array.
+    // One ASCII letter run, four hanzi and two one-digit spans -- digits are separate tokens, and the
+    // skipped spaces produce no row. Non-hanzi rows are exactly those that must not enter the syllable array.
     const std::string text = "hello 中国银行 21";
 
     cpp_pinyin::v2::EngineConfig cfgOff;
@@ -1051,9 +1051,9 @@ TEST_CASE("C ABI: a result outlives the handle that produced it", "[c_api][engin
 
     cppp2_destroy(h);
 
-    // Everything a result points at is its own copy -- segments, rendered strings, syllables, the
-    // syllable strings and the candidates -- so it is still readable after the handle is gone. It is
-    // still the RESULT's owner that releases it (`cppp2_result_free`), and nothing else.
+    // The ResultOwner holds the moved rows and auxiliary arrays; public pointers are views into it and
+    // string bytes are reused in place rather than copied. Everything stays readable after the handle
+    // is gone, and only `cppp2_result_free` releases the owner.
     CHECK(fromC(r) == rows);
     CHECK(readingsOf(r->segments[0].syllables, r->segments[0].syllable_count) == structure);
     CHECK(rows.size() == 4);

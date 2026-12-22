@@ -66,12 +66,16 @@ cpp_pinyin::v2::Registry registry;              // 方言注册表，比引擎�
 
 // 普通话
 cpp_pinyin::v2::Engine m = cpp_pinyin::v2::Engine::open(registry, "path/to/dict", "mandarin").value();
-auto res = m.query("你好世界", {.style = cpp_pinyin::v2::MandarinStyle::TONE3});
+cpp_pinyin::v2::EngineConfig mcfg;
+mcfg.style = cpp_pinyin::v2::MandarinStyle::TONE3;
+auto res = m.query("你好世界", mcfg);
 std::cout << res.value().join();  // "ni3 hao3 shi4 jie4"
 
 // 粤语
 cpp_pinyin::v2::Engine c = cpp_pinyin::v2::Engine::open(registry, "path/to/dict", "cantonese").value();
-auto jres = c.query("你好世界", {.style = cpp_pinyin::v2::CantoneseStyle::TONE3});
+cpp_pinyin::v2::EngineConfig ccfg;
+ccfg.style = cpp_pinyin::v2::CantoneseStyle::TONE3;
+auto jres = c.query("你好世界", ccfg);
 std::cout << jres.value().join();  // "nei5 hou2 sai3 gaai3"
 ```
 
@@ -93,7 +97,7 @@ std::cout << jres.value().join();  // "nei5 hou2 sai3 gaai3"
 
 ```cpp
 struct Segment {
-    std::string text;                    // 输入片段 (UTF-8)；连续 ASCII 字母/数字是一个片段
+    std::string text;                    // 输入片段 (UTF-8)；连续 ASCII 字母是一个片段
     Syllable reading;                    // 该位置**选中**读音的结构（仅 includeReading=true 时填）
     std::vector<std::string> candidates; // 该字自身的全部读音（词典行序，转换后去重保首次）
     Code failure_kind = Code::Ok;        // 转换失败时为非 Ok（旧 failed 标志的等价物）
@@ -236,7 +240,7 @@ public:
     static constexpr int MAX_STYLE = 9;      // 风格 0..8
 
     virtual ~ToneConverter();
-    std::u16string convert(std::u16string str, int style, bool v_to_u = false, bool neutral_tone_with_5 = false);
+    std::u16string convert(std::u16string str, int style, bool v_to_u = false, bool neutral_tone_with_5 = false) const;
 };
 ```
 
@@ -339,7 +343,7 @@ public:
 - **其余成员**：`readings` / `toSimplified` / `isPolyphonic` / `dialect()` / `loadUserDict` / `loadTraditionalDict` / `setDisambiguationCallback`。其中 `readings` 是 `Outcome<std::vector<std::string>>`（移出态与未就绪回 `Code::NotReady`；空输入是**合法空**）。
   > 语义（单一真相源在 `include/cpp-pinyin2/core/Engine.h` 的 `isPolyphonic` 注释）：**＝该字在语料中作为"词组首字"出现**（跨词组），**不等于**"这个字自己有几个读音"；判据是**两层词表任一**以它开头（`builtinStart || userStart`），**只看首字符**。
 
-> ⚠️ 失败通道（现状）：`query` / `readings` / `toSimplified` / `loadUserDict` / `loadTraditionalDict` 都返回 `Outcome`，移出态与未就绪一律 `Code::NotReady`（`toSimplified` 在空输入时是**合法空串**，不是失败）；`load*` 的加载失败是 `Code::Load`，`detail` 带库自己的原因——这一点 C ABI 给不了（`cppp2_load_user_dict` 没有 `err` 出参）。`isPolyphonic` 仍返回**裸 `bool`**：它是谓词，只在"移出态"这一种状态下失效，调用前 `if (!dialect().id.empty())` 即可判；C ABI 用 `dialect().id.empty()` 挡在同一处。
+> ⚠️ 失败通道（现状）：`query` / `readings` / `toSimplified` / `loadUserDict` / `loadTraditionalDict` 都返回 `Outcome`，移出态与未就绪一律 `Code::NotReady`（`toSimplified` 在空输入时是**合法空串**，不是失败）；`load*` 的加载失败是 `Code::Load`，`detail` 带库自己的原因。旧的无后缀 C 入口只返回状态；需要 `cppp2_error` 的 detail 时用 `cppp2_load_user_dict_ex` / `cppp2_load_traditional_dict_ex`。`isPolyphonic` 仍返回**裸 `bool`**：它是谓词，只在"移出态"这一种状态下失效，调用前 `if (!dialect().id.empty())` 即可判；C ABI 用 `dialect().id.empty()` 挡在同一处。
 
 ## 5. 方言描述与注册表（`Dialect` / `Registry`）
 
@@ -440,8 +444,7 @@ std::size_t applyMandarinToneSandhi(Result& result, const ToneSandhiOptions& opt
 ## 10. C ABI
 
 `include/cpp-pinyin2/ext/c_api.h` 是给**非 C++ 宿主**（C / C# / Python）的唯一入口：全部 `extern "C"`
-函数（清单唯一权威：`tests/abi/expected_c_api_symbols.txt`）、不透明句柄、UTF-8 进出、库分配 / 库释放。它与 C++ API 共用同一个引擎，行为**逐字段一致**
-（`[c_api]` 门禁把两扇门拿同一批输入做全量对比，1,259 条断言，含并发读与错误路径）。
+函数（清单唯一权威：`tests/abi/expected_c_api_symbols.txt`）、不透明句柄、UTF-8 进出、库分配 / 库释放。它与 C++ API 共用同一个引擎，门禁覆盖的常规查询面逐字段一致；一处有意差异是变调：C++ 面还会同步更新结构化读数的 `tone`，C 入口 `cppp2_apply_tone_sandhi` 只改写 `rendered`。
 
 ```c
 #include <cpp-pinyin2/ext/c_api.h>
@@ -475,7 +478,7 @@ os.add_dll_directory(r"C:\...\mingw64\bin")     # Windows：ctypes 不查 PATH �
 lib = C.CDLL(r"...\libcpp-pinyin2.dll")
 
 class CpppError(C.Structure):                   # 与头里的 cppp2_error 逐字段一致
-    _fields_ = [("code", C.c_int32), ("detail", C.POINTER(C.c_char))]
+    _fields_ = [("code", C.c_int32), ("reserved_0", C.c_int32), ("detail", C.POINTER(C.c_char))]
 
 lib.cppp2_open.restype = C.c_void_p              # 指针返回函数必须显式声明 restype/argtypes
 lib.cppp2_open.argtypes = [C.c_void_p, C.c_char_p, C.c_char_p, C.POINTER(CpppError)]
@@ -487,7 +490,7 @@ h = lib.cppp2_open(None, b"mandarin", b"D:/path/to/dict", None)  # 错误通道�
 | 规则 | 说明 |
 |---|---|
 | 返回值 | `0` = `CPPP2_OK`，其余见表尾错误码枚举；**异常不跨边界**，一律转成返回码 |
-| 字符串所有权 | 库分配的只能用 `cppp2_string_free` / `cppp2_string_list_free` / `cppp2_result_free`，不要用宿主自己的 `free` |
+| 字符串所有权 | 库分配的只能用对应的 `cppp2_*_free`（`string_free`、`string_list_free`、`style_list_free`、`result_free`），不要用宿主自己的 `free` |
 | `dict_dir` | 必传，没有隐式默认路径；目录里缺少词典文件时 `cppp2_open` 返回 NULL 并给出原因 |
 | 方言 | `cppp2_dialect_ids()` 列已注册 id；未知 id **明确失败**（不静默退回普通话） |
 | 版本化结构体 | `cppp2_query_opts` 首字段是 `struct_size`，库只读"覆盖到"的字段 ⇒ 更短的旧声明照常工作；**新选项怎么加**（追加位置与尾部 padding 陷阱）：规则在 `ext/c_api.h` 的 "THE GROWTH RULE"，事故与算术在 `docs/DECISIONS.md` §2.1 ① |
@@ -538,9 +541,9 @@ Unity/UE 插件）不必把路径硬编死。决策与边界：承载这条裁�
 3. **选项的顺序有第四种**：`cppp2_query_opts` 结构体里是 `style, on_error, include_candidates, v_to_u,
    mark_neutral_as_5, include_reading`。同样是按名读取，并且受 `struct_size` 保护（只读调用方声明过的字段，
    见第 10 节与 `c_api.h` 的「WHICH OPTIONS EACH ENTRY HONOURS」表）。
-4. **`cppp2_open` 是唯一"返回值不是状态"的入口**：它返回句柄，错误经 `cppp2_error *err` 交回（`c_api.h`）；
-   其余符号都返回 `int32_t` 状态、结果经出参交回（`cppp2_query` 的 `out_result` 即这一形态）。把"返回值是不是数据"
-   的歧义关在**一个**符号里，正是两个壳的 `open` 与其它方法在错误处理上长得不一样的原因。
+4. **`cppp2_open` 的返回值不是状态**：它返回句柄，错误经 `cppp2_error *err` 交回。完整分类以头文件声明为准：
+   `cppp2_version` / `cppp2_code_text` / `cppp2_dict_dir_candidate` 返回数据指针，若干释放/生命周期函数返回 `void`，
+   其余入口返回 `int32_t` 状态并通过出参交回结果（`cppp2_query` 的 `out_result` 即这一形态）。
 
 门禁：这份表是**人工核对**的（`check_public_surface` 冻结公共类型的成员声明——清单的权威是
 `tests/abi/expected_public_members.txt`，此处**不重复数量**，免得成为漂移的第二副本——但没有跨语言的参数序比对）；

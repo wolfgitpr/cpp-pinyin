@@ -2,7 +2,7 @@
 
 // Test-only fixtures for the two dialects every C++ test uses (C1+D7).
 //
-// The `cpp_pinyin::v2::Mandarin` / `cpp_pinyin::v2::Cantonese` facades are being deleted: `Engine` is the one
+// The `cpp_pinyin::v2::Mandarin` / `cpp_pinyin::v2::Cantonese` facade classes were removed: `Engine` is the one
 // entry point now, and the tests must exercise IT rather than a facade that ships separately. What the
 // tests still need is the one thing the facades did for them -- open the dictionaries they keep in
 // `<cwd>/dict` -- so that lives here, once, instead of in eighteen files.

@@ -1,7 +1,7 @@
 <!--
   csharp/build/CppPinyin.targets: the copy step for .NET Framework consumers.
 
-  STATUS: OBSOLETE since 2026-10-27 (docs/DECISIONS.md D41). See the header of CppPinyin.props: the
+  STATUS: OBSOLETE since 2026-10-27 (docs/DECISIONS.md D46). See the header of CppPinyin.props: the
   netstandard2.0 target these files served was revoked, nothing imports them, and they are not packed
   into the nupkg. Kept as the written-down shape of the copy step, which is the part a future .NET
   Framework leg gets wrong; never executed on a machine with .NET Framework.

@@ -18,11 +18,12 @@ OpenProcess on the parent process, so the process that starts the run is the pri
 found this runs commands under a confinement layer which also refuses named pipes and, in its read-only mode,
 the full language -- plausible, unproven. One experiment would settle it and needs a plain terminal, not this
 workspace: run `dotnet test` outside the agent. Until that is done, treat the cause as unestablished and the
-runner as the workaround that works, which is what the CI job's successful `dotnet test` and this script's 54
-passing tests on both target frameworks both say.
+runner as the workaround that works, which is what the CI job's successful `dotnet test` and this
+script's passing runs on both target frameworks both say.
 
-Measured here: every target framework reports the same 54 tests with no failures, and `--self-test` reports the
-control's single deliberate failure. Two traps are coded around, both hit while building this:
+Measured here: every target framework reports the same test set with no failures, and `--self-test` reports the
+control's single deliberate failure. The suite count is owned by the test project, not repeated here.
+Two traps are coded around, both hit while building this:
 
   * the merge order matters. CppPinyin.Tests' output carries xunit.runner.utility.netcoreapp10.dll at assembly
     version 2.9.0.0 while the runner needs 2.9.3.0, and the two files have byte-identical sizes (255184), so a

@@ -1,6 +1,6 @@
 # Custom Chinese Dialect
 
-cpp-pinyin2 ships with Mandarin and Cantonese support out of the box. You can add your own dialect by providing dictionary files, a tone converter, and a thin wrapper class. This guide walks through each step.
+cpp-pinyin2 ships with Mandarin and Cantonese support out of the box. You can add your own dialect by providing dictionary files, a tone converter, and a `Dialect` description used with `Engine` or a caller-owned `Registry`; no wrapper class is needed. This guide walks through each step.
 
 ## How the Extension Mechanism Works
 
@@ -10,13 +10,13 @@ The library has two layers:
    wherever you keep them; this repository's own two live under `data/dialects/`.
 2. **Internal engine** (`EngineImpl`) loads dictionaries and performs conversion. It accepts an external `ToneConverter` for style dispatch.
 
-Instead of subclassing, the built-in dialects (`Mandarin`, `Cantonese`) compose an `EngineImpl` with their tone converter. Your dialect follows the same pattern.
+The built-in `Mandarin` and `Cantonese` facade classes no longer exist: the library registers dialect descriptions and `Engine` opens one by id or from a description. Your dialect uses the same `Dialect` + `Engine` path.
 
 ## Step 1: Create Dictionary Files
 
 Use [pinyin-makedict](https://github.com/wolfgitpr/pinyin-makedict) to generate your dictionary, and place the
 output in a directory of your own -- **outside this repository**, for instance `D:\my-dialects\hokkien\`. The
-folder name is the subdirectory the engine loads, and the path you pass to your wrapper is the directory above
+folder name is the subdirectory the engine loads, and the path you pass to `Engine` is the directory above
 it. Putting a new dialect under `data/dialects/` is not the supported route: that directory is the list of
 dialects this repository itself ships, and CI fails when a third one appears there.
 

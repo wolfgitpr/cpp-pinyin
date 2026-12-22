@@ -67,12 +67,16 @@ cpp_pinyin::v2::Registry registry;              // the dialect registry outlives
 
 // Mandarin
 cpp_pinyin::v2::Engine m = cpp_pinyin::v2::Engine::open(registry, "path/to/dict", "mandarin").value();
-auto res = m.query("你好世界", {.style = cpp_pinyin::v2::MandarinStyle::TONE3});
+cpp_pinyin::v2::EngineConfig mcfg;
+mcfg.style = cpp_pinyin::v2::MandarinStyle::TONE3;
+auto res = m.query("你好世界", mcfg);
 std::cout << res.value().join();  // "ni3 hao3 shi4 jie4"
 
 // Cantonese
 cpp_pinyin::v2::Engine c = cpp_pinyin::v2::Engine::open(registry, "path/to/dict", "cantonese").value();
-auto jres = c.query("你好世界", {.style = cpp_pinyin::v2::CantoneseStyle::TONE3});
+cpp_pinyin::v2::EngineConfig ccfg;
+ccfg.style = cpp_pinyin::v2::CantoneseStyle::TONE3;
+auto jres = c.query("你好世界", ccfg);
 std::cout << jres.value().join();  // "nei5 hou2 sai3 gaai3"
 ```
 
@@ -94,7 +98,7 @@ File: `Types.h`
 
 ```cpp
 struct Segment {
-    std::string text;                    // Input run (UTF-8); runs of ASCII letters/digits stay together
+    std::string text;                    // Input span (UTF-8); runs of ASCII letters stay together
     Syllable reading;                    // Structure of the reading PICKED here (filled only when
                                          // includeReading=true; see below)
     std::vector<std::string> candidates; // Every reading of *this* character (dictionary order,
@@ -252,7 +256,7 @@ public:
     static constexpr int MAX_STYLE = 9;      // styles 0..8
 
     virtual ~ToneConverter();
-    std::u16string convert(std::u16string str, int style, bool v_to_u = false, bool neutral_tone_with_5 = false);
+    std::u16string convert(std::u16string str, int style, bool v_to_u = false, bool neutral_tone_with_5 = false) const;
 };
 ```
 
@@ -366,8 +370,9 @@ public:
 > Note -- the failure channel today: `query` / `readings` / `toSimplified` / `loadUserDict` /
 > `loadTraditionalDict` all return `Outcome`; a moved-from or not-ready engine answers
 > `Code::NotReady` (`toSimplified` answers a LEGAL empty string for empty input, which is not a
-> failure), and a failed load answers `Code::Load` with the library's own detail -- something the C
-> ABI cannot deliver (`cppp2_load_user_dict` has no `err` out-parameter). `isPolyphonic` still
+> failure), and a failed load answers `Code::Load` with the library's own detail. The legacy C load
+> entries return only a status; use `cppp2_load_user_dict_ex` / `cppp2_load_traditional_dict_ex` when
+> the `cppp2_error` detail is needed. `isPolyphonic` still
 > returns a bare `bool`: it is a predicate whose only unusable state is the moved-from one, which
 > `dialect().id.empty()` already answers -- the same test the C ABI applies.
 
@@ -476,8 +481,9 @@ std::size_t applyMandarinToneSandhi(Result& result, const ToneSandhiOptions& opt
 `include/cpp-pinyin2/ext/c_api.h` is the single entry point for non-C++ hosts (C / C# / Python): all
 `extern "C"` functions (list authority: `tests/abi/expected_c_api_symbols.txt`), an opaque handle,
 UTF-8 in and out, library-allocated and library-freed strings. It wraps the same engine as the C++
-API, and the two are **field-for-field identical** -- the `[c_api]` gate runs the same inputs through
-both doors (1,259 assertions, including concurrent reads and error paths).
+API and agree field-for-field on the gated query surface -- the `[c_api]` gate runs the same inputs
+through both doors. One deliberate difference: after tone sandhi the C++ face also updates the
+structured reading's `tone`, while the C entry rewrites only `rendered` (`cppp2_apply_tone_sandhi`).
 
 ```c
 #include <cpp-pinyin2/ext/c_api.h>
@@ -511,7 +517,7 @@ os.add_dll_directory(r"C:\...\mingw64\bin")     # Windows: ctypes does not searc
 lib = C.CDLL(r"...\libcpp-pinyin2.dll")
 
 class CpppError(C.Structure):                   # field for field the cppp2_error of the header
-    _fields_ = [("code", C.c_int32), ("detail", C.POINTER(C.c_char))]
+    _fields_ = [("code", C.c_int32), ("reserved_0", C.c_int32), ("detail", C.POINTER(C.c_char))]
 
 lib.cppp2_open.restype = C.c_void_p              # a pointer-returning function needs restype/argtypes
 lib.cppp2_open.argtypes = [C.c_void_p, C.c_char_p, C.c_char_p, C.POINTER(CpppError)]
@@ -523,7 +529,7 @@ h = lib.cppp2_open(None, b"mandarin", b"D:/path/to/dict", None)  # the error cha
 | Rule | Detail |
 |---|---|
 | Return values | `0` = `CPPP2_OK`, otherwise see the error enum at the end of `c_api.h`; **no exception crosses the boundary** |
-| String ownership | free library-allocated memory only with `cppp2_string_free` / `cppp2_string_list_free` / `cppp2_result_free` |
+| String ownership | free library-allocated memory only with the matching `cppp2_*_free` (`string_free`, `string_list_free`, `style_list_free`, `result_free`) |
 | `dict_dir` | mandatory, no implicit default path; a directory without the dictionary files makes `cppp2_open` return NULL with a reason |
 | Dialects | `cppp2_dialect_ids()` lists registered ids; an unknown id **fails loudly** (never silently falls back to Mandarin) |
 | Versioned structs | `cppp2_query_opts` starts with `struct_size` and only covered fields are read, so a shorter older declaration keeps working; **how a new option is added** (where it goes, and the trailing-padding trap): the rule is `ext/c_api.h`'s "THE GROWTH RULE", the incident and the arithmetic are in `docs/DECISIONS.md` §2.1 |
@@ -584,10 +590,10 @@ reorders its parameters, this table should look wrong.
 3. **There is a fourth order**: the fields of `cppp2_query_opts` run `style, on_error, include_candidates,
    v_to_u, mark_neutral_as_5, include_reading`. Also read by name, and guarded by `struct_size` (only fields the
    caller declared are read -- see section 10 and the "WHICH OPTIONS EACH ENTRY HONOURS" table in `c_api.h`).
-4. **`cppp2_open` is the one entry whose return value is NOT a status**: it returns the handle and reports the
-   failure through `cppp2_error *err` (`c_api.h`); every other symbol returns an `int32_t` status and hands its
-   result back through an out-parameter (`cppp2_query`'s `out_result` is that shape). Parking the "is the return
-   value data?" ambiguity in ONE symbol is why `open` looks different from every other method on both shells.
+4. **`cppp2_open`'s return value is not a status**: it returns the handle and reports the failure through
+   `cppp2_error *err`. The header's declarations are the full classification: `cppp2_version` /
+   `cppp2_code_text` / `cppp2_dict_dir_candidate` return data pointers, several lifecycle/free functions
+   return `void`, and the remaining entries return an `int32_t` status with results through out-parameters.
 
 Gate: this table is **checked by a human** (`check_public_surface` freezes the member declarations of the public
 types -- the authoritative list is `tests/abi/expected_public_members.txt`, and its size is deliberately not

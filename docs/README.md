@@ -42,7 +42,7 @@
 | 兼容承诺（跨代） | `STABILITY.md` §4.5 R1–R16 | `CONTRACT.md` §1 是同一政策的用户向摘要 |
 | C ABI 的形状/增长规则 | 头文件 `include/cpp-pinyin2/ext/c_api.h` + 六份冻结清单（`tests/abi/`：C 符号、C ABI 签名基线、插件面、公共头、公共名字、公共成员签名） | `CONTRACT.md`、`API_*.md` 描述它们 |
 | 冻结面的计数 | `REQUIREMENTS.md` §5.3 ① 行（机器真值源是 `tests/abi/` 的**六份**清单文件；其中被门禁逐字校验的是**三个计数**：公开头 / C ABI 符号 / 插件面声明） | **登记处只此一处；复述份数不设限，但每一份都必须被门禁校验** —— 2026-10-20 更正：本行原写「别处只写指针」，与实测的 14 处复述相矛盾（那些复述由 `check_doc_claims.py` 逐轮比对，写死指针反而会丢掉这层保护）。**2026-10-27 再更正**：份数原写"五份"，漏了 2026-10-20 之后加入的 `expected_c_api_signatures.v2.txt`（C ABI 签名基线），实为六份 |
-| 词典数据与许可 | 根 `THIRD_PARTY_NOTICES.md`（许可矩阵；产地是词典仓 `pinyin-makedict`） | `data/dialects/*/License.txt`（随包分发的那一份）。**根 `README.md` 有一句摘要 + 指针**——2026-10-20 更正：本行原写「本仓不复述许可结论」，与根 README 的第 614-617 行相矛盾；正确口径是「逐项结论只在 `THIRD_PARTY_NOTICES.md`，README 只允许留一句摘要并指过去」 |
+| 词典数据与许可 | 根 `THIRD_PARTY_NOTICES.md`（许可矩阵；产地是词典仓 `pinyin-makedict`） | `data/dialects/*/License.txt`（随包分发的那一份）。**根 `README.md` 的 `## License` 只有一句摘要 + 指针**；逐项结论只在 `THIRD_PARTY_NOTICES.md` |
 | 决策号的含义（`(S7)`、`(D4)`、`(R14)`…） | [`DECISIONS.md`](./DECISIONS.md) §1（唯一登记处；`tools/check_doc_refs.py` 按它判定，公共头只许引用 `live` 的） | 代码与文档里引用决策号时不再各写一份解释 |
 
 ## 5. 不在本目录里的东西

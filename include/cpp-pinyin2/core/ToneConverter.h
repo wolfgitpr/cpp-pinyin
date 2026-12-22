@@ -28,12 +28,12 @@ namespace cpp_pinyin::v2
 
         /// Converts one internal-form reading into `style`.
         ///
-        /// FAILURE MODE (it has none, and that is the contract): `m_converts` is a 0..`MAX_STYLE` table of
+        /// FAILURE MODE (it has none, and that is the contract): `m_converts` is a `MAX_STYLE`-entry table of
         /// function pointers a dialect fills for the styles it supports, and an unset slot returns `str`
-        /// UNCHANGED -- so a caller asking for a style the dialect does not declare gets their own string
-        /// back, not an empty string and not a throw. `CanTone` relies on this: it registers only styles 2
-        /// and 3 while `CantoneseStyle::TONE3` (8) exists as a value, so asking Cantonese for TONE3 is "no
-        /// conversion", not a failure. `style` outside `[0, MAX_STYLE]` is likewise returned unchanged.
+        /// UNCHANGED -- so a caller asking for a style the dialect does not register gets their own string
+        /// back, not an empty string and not a throw. `CanTone` registers NORMAL (0) and FIRST_LETTER (3);
+        /// its TONE3 (8) value has no converter slot. A `style` outside `[0, MAX_STYLE)` is likewise returned
+        /// unchanged. The shell layers separately reject an explicit style the dialect does not declare.
         std::u16string convert(std::u16string str, int style, bool v_to_u = false,
                                bool neutral_tone_with_five = false) const;
 

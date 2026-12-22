@@ -165,9 +165,10 @@ CPP_PINYIN2_EXPORT void cppp2_string_list_free(char **list, size_t count);
 CPP_PINYIN2_EXPORT cppp2_engine *cppp2_open(const cppp2_registry *registry, const char *dialect_id,
                                             const char *dict_dir, cppp2_error *err);
 
-/* Destroys an engine. NULL is a no-op. Every string it produced is either owned by the caller
- * (`cppp2_string_free` / `cppp2_string_list_free` / `cppp2_result_free`) or invalid after this call:
- * nothing outlives the handle. */
+/* Destroys an engine. NULL is a no-op. Results and other objects explicitly handed to the caller
+ * (`cppp2_result`, strings/lists released by the matching `cppp2_*_free`, snapshots from discovery
+ * calls) remain valid until the caller frees them. Only the engine handle and anything borrowed from
+ * it become invalid; do not use the handle after this call. */
 CPP_PINYIN2_EXPORT void cppp2_destroy(cppp2_engine *engine);
 
 /*
@@ -190,8 +191,8 @@ CPP_PINYIN2_EXPORT int32_t cppp2_dialect_ids(const cppp2_registry *registry, cha
 /* -------------------------------------------------------------------- queries --- */
 
 /*
- * Per-query options -- CALLER-OWNED, shared by `cppp2_query` and `cppp2_render_syllable` (both see the same style and
- * switches). `struct_size` declares how much of the struct the caller owns: only fields inside it are written or read,
+ * Query options -- CALLER-OWNED, accepted by `cppp2_query`, `cppp2_render_syllable` and `cppp2_readings`.
+ * `struct_size` declares how much of the struct the caller owns: only fields inside it are written or read,
  * so an older, smaller copy is never written past its own memory; 0 means "exactly this header's struct"; pass NULL for
  * the defaults. THE GROWTH RULE: a new option is APPENDED after the WHOLE old `sizeof`, NOT "after the last member" --
  * confusing the two once put an option inside an older declaration's TRAILING PADDING, where a caller's uninitialised
@@ -240,26 +241,23 @@ CPP_PINYIN2_EXPORT void cppp2_query_opts_init(cppp2_query_opts *opts);
  *
  * The question a binding author actually asks is "does `cppp2_readings` honour `style`, or do I have to do
  * something else?" -- and this header never answered it, so the only way to find out was to read the .cpp.
- * The answer has a structural reason rather than a per-entry list:
+ * All THREE entries that take `const cppp2_query_opts *` decode it through one `config_of` function in
+ * src/c_api_internal.h, so layouts/defaults cannot drift per entry. They do not all consume the same
+ * fields, because the underlying operations differ:
  *
- *   All THREE entries that take `const cppp2_query_opts *` -- `cppp2_query`, `cppp2_render_syllable` and
- *   `cppp2_readings` -- honour EVERY field, because exactly one function turns the C struct into an
- *   `EngineConfig`: `config_of` in src/c_api_internal.h. There is no second reader, so the three cannot
- *   drift apart one field at a time.
+ * | field                | C++ member                        | default | query | render_syllable | readings |
+ * |----------------------|-----------------------------------|---------|:-----:|:---------------:|:--------:|
+ * | `style`              | `EngineConfig::style`             | -1      |  yes  |       yes       |   yes    |
+ * | `on_error`           | `EngineConfig::onError`           | 0       |  yes  |       no        |    no    |
+ * | `include_candidates` | `EngineConfig::includeCandidates` | 1       |  yes  |       no        |    no    |
+ * | `v_to_u`             | `EngineConfig::vToU`              | 0       |  yes  |       yes       |   yes    |
+ * | `mark_neutral_as_5`  | `EngineConfig::markNeutralAs5`    | 0       |  yes  |       yes       |   yes    |
+ * | `include_reading`    | `EngineConfig::includeReading`    | 0       |  yes  |       no        |    no    |
  *
- * | field                | C++ member                        | default | all three entries read it? |
- * |----------------------|-----------------------------------|---------|----------------------------|
- * | `style`              | `EngineConfig::style`             | -1      | yes |
- * | `on_error`           | `EngineConfig::onError`           | 0       | yes |
- * | `include_candidates` | `EngineConfig::includeCandidates` | 1       | yes |
- * | `v_to_u`             | `EngineConfig::vToU`              | 0       | yes |
- * | `mark_neutral_as_5`  | `EngineConfig::markNeutralAs5`    | 0       | yes |
- * | `include_reading`    | `EngineConfig::includeReading`    | 0       | yes |
- *
- * "Honours every field" is exact only for a caller that declares the whole struct: `config_of` reads a field
- * ONLY when the caller's `struct_size` covers it (`CPPP_HAS_FIELD`, the same handshake the growth rule
- * above describes). A caller built against 2.0.0's first declaration therefore gets the default for
- * `include_reading`, which is what it has always got.
+ * `config_of` reads a field ONLY when the caller's `struct_size` covers it (`CPPP_HAS_FIELD`, the same
+ * handshake the growth rule above describes). A caller built against 2.0.0's first declaration therefore
+ * gets the default for `include_reading`. `cppp2_readings` honours style and the two capability switches;
+ * result-shaping options (`on_error`, `include_candidates`, `include_reading`) apply only to `cppp2_query`.
  *
  * The tone-sandhi entry takes a DIFFERENT struct: `cppp2_apply_tone_sandhi` reads
  * `cppp2_tone_sandhi_opts`, whose booleans are its own. A dialect that declares no sandhi pass is refused
@@ -303,9 +301,9 @@ enum { CPPP2_SOURCE_DICTIONARY = 0, CPPP2_SOURCE_PHRASE = 1, CPPP2_SOURCE_USER_D
 
 /*
  * A STRUCTURED reading -- data, never a rendering: the parts of ONE syllable, in the dialect's own spelling system (the
- * C face of `cpp_pinyin::v2::Syllable`). NO `struct_size` and no growth rule: the 2.0 face makes NO cross-version
- * compatibility promise at all (no consumers to keep compatible), so a wider element arrives as another field of THIS
- * struct and a consumer rebuilds against the version it links. `tone` is a dialect-internal tone category, NOT
+ * C face of `cpp_pinyin::v2::Syllable`). NO `struct_size`: the 2.0 face makes NO cross-version compatibility
+ * promise at all (no consumers to keep compatible), so a consumer rebuilds against the header version it links.
+ * `reserved_0` claims the trailing padding (not an option). `tone` is a dialect-internal tone category, NOT
  * comparable across dialects (Mandarin 0..5, Cantonese 1..6): never compare, order or average values from two dialects.
  * It comes from the table's own notation, is never parsed back out of a rendered string, and is filled for EVERY style
  * -- including one whose string carries no tone, because a style decides the string, not the data (authority:
@@ -322,8 +320,8 @@ typedef struct cppp2_syllable {
     int32_t tone;
     int32_t tone_kind; /* CPPP2_TONE_KIND_* above */
     int32_t source; /* CPPP2_SOURCE_* above */
-    int32_t reserved_0; /* S9c: claims the trailing hole (LP64 offsets 36..39); append here, not at the
-                         * end, so an older consumer's array stride stays correct. */
+    int32_t reserved_0; /* S9c: claims the trailing hole (LP64 offsets 36..39); no implicit padding is
+                         * left for a future layout to grow into. */
 } cppp2_syllable;
 
 /*
@@ -350,7 +348,7 @@ typedef struct cppp2_segment {
     const char *rendered; /* the ONE rendered string of this span; equals `text` when it failed */
     int32_t failure_kind; /* CPPP2_OK, or a CPPP2_ERR_* value: see above */
     int32_t reserved_0; /* S9c: claims the hole between `failure_kind` and this pointer (LP64 offsets
-                         * 20..23); append here so an older consumer's stride stays correct. */
+                         * 20..23); no implicit padding is left for a future layout to grow into. */
     const cppp2_syllable *syllables; /* `syllable_count` entries; NULL when not requested / failed */
     size_t syllable_count;
     size_t candidate_count;

@@ -16,24 +16,25 @@
 
 | 对象 | ① 现在能不能验？ | ② 靠什么验？ | ③ 最脆弱点（改什么会破） |
 |---|---|---|---|
-| **sanitizer**（ASan/UBSan） | **本机能**（clang/MSVC 目标一条窄路，见 §1.1：**examples OFF** 的全量 36 条〔**2026-10-06 快照**；当前注册用例数见本文件 §0 末节〕，`-LE slow` **27/28**、`-L slow` **4/4**、ASan/UBSan 报告 **0** 条）；**板上不能**；**CI 腿仍未观察运行 `[未证实]`** | `option(CPP_PINYIN2_SANITIZE)`（`CMakeLists.txt::option(CPP_PINYIN2_SANITIZE`）+ 能力自检（`CMakeLists.txt::check_cxx_source_compiles`）+ 聚合目标 `cpp-pinyin_sanitizers`（`CMakeLists.txt::add_library(cpp-pinyin2_sanitizers`）；执行者只有 `ci.yml` 的 `linux-sanitizers` job（`.github/workflows/ci.yml::linux-sanitizers`） | ① 新增 C++ 目标忘了链 `cpp-pinyin_dev_flags`（`CMakeLists.txt::cpp-pinyin2_dev_flags`）⇒ 静默失去插桩；② 触发链断了没人知道（`.github/workflows/ci.yml` 的触发段）；③ 把 `-fno-sanitize-recover=all` 去掉 ⇒ UBSan 只打印不判红 |
+| **sanitizer**（ASan/UBSan） | **本机能**（clang/MSVC 目标一条窄路，见 §1.1：**examples OFF** 的全量 36 条〔**2026-10-06 快照**；当前注册用例数见本文件 §0 末节〕，`-LE slow` **27/28**、`-L slow` **4/4**、ASan/UBSan 报告 **0** 条）；**板上不能**；**CI 的 `linux-sanitizers` job 已随 `test_runner` 运行成功（§0.1，2026-10-23 run 39877724768）** | `option(CPP_PINYIN2_SANITIZE)`（`CMakeLists.txt::option(CPP_PINYIN2_SANITIZE`）+ 能力自检（`CMakeLists.txt::check_cxx_source_compiles`）+ 聚合目标 `cpp-pinyin_sanitizers`（`CMakeLists.txt::add_library(cpp-pinyin2_sanitizers`）；执行者只有 `ci.yml` 的 `linux-sanitizers` job（`.github/workflows/ci.yml::linux-sanitizers`） | ① 新增 C++ 目标忘了链 `cpp-pinyin_dev_flags`（`CMakeLists.txt::cpp-pinyin2_dev_flags`）⇒ 静默失去插桩；② 触发链断了没人知道（`.github/workflows/ci.yml` 的触发段）；③ 把 `-fno-sanitize-recover=all` 去掉 ⇒ UBSan 只打印不判红 |
 | **线程**（同一/不同 `Engine` 并发） | **能**（本机共享构建），**但只覆盖"只读并发"这一半**；写侧重叠**按契约就是数据竞争，无法验也不打算验** | CTest **`ThreadSafety`**（`tests/CMakeLists.txt::add_test(NAME ThreadSafety`，标签 `thread`，实测选中 5 个 case）+ 主套件 `CppPinyinTests`（`tests/CMakeLists.txt::add_test(NAME CppPinyinTests`）里的同批 case，**按符号引用**（本行原先写的行号 2026-10-17 实测已漂）：`tests/cpp/test_bug_regression.cpp` 的 `TEST_CASE("concurrent read-only calls on a shared engine agree with single-threaded results", "[api][thread_safety]")`、`tests/cpp/test_comprehensive.cpp` 的 `TEST_CASE_METHOD(Fixture, "Thread safety smoke test", "[thread][concurrent]")`、`tests/cpp/test_c_api.cpp` 的 `TEST_CASE("C ABI: a shared handle survives concurrent readers", …)`、`tests/cpp/test_engine_dialect.cpp` 的 `TEST_CASE("no shared state between instances, across threads", "[engine][thread]")`。**2026-10-04 前**这些 case 只能靠 Catch2 标签单跑（**无条目、无标签**）——该缺口当日已闭合 | ① 只读路径里开始写共享状态（缓存/惰性索引）；② 契约文本与实现漂移（契约在三处：`Engine.h` 的类注释 **THREADS** 段、`Dialect.h` 的对应说明、`c_api.h` 的线程注记；`Mandarin.h` 已随门面类删除，不再是一处）；③ 无 TSan，**竞争本身不可判** |
 | **多实例**（异方言/异词典/异配置） | **能**，且有正/负对照 | 同上 `CppPinyinTests` 里的 `tests/cpp/test_engine_dialect.cpp` 的 `TEST_CASE("no shared state between instances, across threads", "[engine][thread]")`（线程×多实例）、`TEST_CASE("instances do not share loaded user dictionaries", "[engine][isolation]")`（用户词典不串味）——**按符号引用**（本行原先写的行号 `:412`/`:482` 2026-10-17 实测落在别的用例里）；注册表对 `HostOwnedRegistry` / `HostOwnedRegistryBare`（`tests/CMakeLists.txt::HostOwnedRegistry`）；方言集合门禁 `DialectSetGate`（`tests/CMakeLists.txt::add_test(NAME DialectSetGate`）；字典根是构造参数（`include/cpp-pinyin2/core/Engine.h::dictDir`） | ① 给任何东西加"全局默认词典路径/全局配置"；② 注册表变成**进程级**可变状态（2026-10-05 起不再有单例，见 §3.1）；③ 让"调用方没注册过的 id"也能 resolve —— 由 `HostOwnedRegistryBare` 把守 |
-| **ABI 兼容** | **部分**：三个冻结面的**源级/符号级**能验；**二进制兼容没有任何可比较对象**（本线未发布） | CTest `ExportGate`（`tests/CMakeLists.txt::add_test(NAME ExportGate`，**仅共享构建**）、`BindingGates`（`tests/CMakeLists.txt::add_test(NAME BindingGates`，需 Python3）、`HeaderSelfCheck`（`tests/CMakeLists.txt::add_test(NAME HeaderSelfCheck`）、`CApiSmoke`（`tests/CMakeLists.txt::add_test(NAME CApiSmoke`）；运行时守卫 `struct_size` + `cppp2_version()`；权威契约 `docs/DECISIONS.md` §2.1:926-953` | ① 共享构建里增删 `cppp_*` 或让内部符号泄漏；② **静态构建**下删 C ABI 定义（只剩链期把守）；③ 改三个冻结清单之一而不同提交；④ 改 `-fvisibility=hidden` / `__declspec` 方案 |
+| **ABI 兼容** | **部分**：六张冻结清单的**源级/符号级**能验；C ABI 2.0 未发布、无跨版本二进制兼容承诺（`c_api.h`） | CTest `ExportGate`（`tests/CMakeLists.txt::add_test(NAME ExportGate`，**仅共享构建**）、`BindingGates`（`tests/CMakeLists.txt::add_test(NAME BindingGates`，需 Python3）、`HeaderSelfCheck`（`tests/CMakeLists.txt::add_test(NAME HeaderSelfCheck`）、`CApiSmoke`（`tests/CMakeLists.txt::add_test(NAME CApiSmoke`）；运行时守卫 `struct_size` + `cppp2_version()`；权威契约 `docs/CONTRACT.md` §1 与 `docs/DECISIONS.md` §2.1 | ① 共享构建里增删 `cppp_*` 或让内部符号泄漏；② **静态构建**下删 C ABI 定义（只剩链期把守）；③ 改冻结清单之一而不同提交；④ 改 `-fvisibility=hidden` / `__declspec` 方案 |
 
 **一句话总结**：四个面里只有"线程"和"多实例"在本机是**真能验**的（且都藏在同一个 CTest 条目里）；
 ABI 是"部分能验"（差二进制兼容这一维，原因是没有消费者而不是没有装置）；**sanitizer 的装置齐全，且 2026-10-06
-第一次在本机真跑出了观测**（§1.1），但它**还不是门禁**：板与 CI 两侧不覆盖、慢档/Debug 档与泄漏检测各有未拆的
-边界 ⇒ 别把这一条读成"sanitizer 已全量覆盖"。
+第一次在本机真跑出了观测**（§1.1），CI 的 `linux-sanitizers` job 也已随 `test_runner` 运行成功（§0.1）；
+板侧仍不覆盖，慢档/Debug 档与泄漏检测各有未拆的边界 ⇒ 别读成"sanitizer 已全量覆盖"。
 
 ### 0.1 CI 与门禁的接线现状（四栏；A29，2026-10-27 补第四栏）
 
 **`test_runner.yml` 这条链已经全绿**（2026-10-23，`v2` 提交 `f5c44bd`，运行 `39877724768`）：**19 个 job 全部成功** —— linux、linux-sanitizers、macos、windows、mingw、mingw32、C# 三条腿（ubuntu / macos / windows）、Python 三条腿（ubuntu / macos / windows）、`python_versions` 的 3.9–3.13 五档、以及 manylinux aarch64 的 wheel 容器。此前那一批失败是怎么一类一类拆掉的，记在
 `docs/RELEASE_CHECKLIST.md` §6。
 
-**仍然未跑的是 `release_prep.yml`**（只在 `workflow_dispatch` 下存在，标签、镜像拉取、runner 的 Docker 都没验过）——读下面的接线行时，请按这个分工理解：
+**`release_prep.yml` 在本段写成的 2026-10-27 尚未运行**（随后 2026-10-30 的运行记录见
+`docs/RELEASE_CHECKLIST.md` §0b）；下面保留当时的接线观察。
 
-**Windows 的 `InstallConsumerSmoke`：排除项已撤，修复仍无 runner 证据（2026-10-27 更新）。** 历史观测：该用例在
+**Windows 的 `InstallConsumerSmoke`：排除项已撤（2026-10-27 更新；后续整轮记录见 `docs/RELEASE_CHECKLIST.md` §0b/§8）。** 历史观测：该用例在
 Windows runner 上执行外置消费端可执行文件时**不返回**（三次运行、空 stdin、测试自带的 300 秒预算都试过），
 同一用例在 Linux/macOS 上约 1 秒通过。**根因已于 2026-10-23 定位并修**（runner 上跑的是 Debug 消费者、
 链接 Release DLL，CRT 分裂；修法是候选"首个匹配胜出"＋失败路径三段诊断）。
@@ -95,7 +96,7 @@ Windows runner 上执行外置消费端可执行文件时**不返回**（三次�
 自己的输出**得到（不是从源码数的）。下面每行都写成 `tools/check_doc_claims.py` 能认领的措辞，
 写错会被它抓住；本机夹具的 README 只写指针，不复述数字。
 
-* `check_bindings`（`tools/check_bindings.py`）：有 `--self-test`，自检 **77 条**。
+* `check_bindings`（`tools/check_bindings.py`）：有 `--self-test`，当前运行时 **81 条**（以脚本输出为准）。
 * `check_layers`（`tools/check_layers.py`）：有 `--self-test`，自检 **21 条**。
 * `check_wheel`（`python/tools/check_wheel.py`）：有 `--self-test`，自检 **19 条**。
 * `check_links`（`tools/check_links.py`）：有 `--self-test`，自检 **9 条**。
@@ -212,13 +213,13 @@ Windows runner 上执行外置消费端可执行文件时**不返回**（三次�
   ⇒ `[推断]` 归因"ASan × debug-CRT 不匹配"，**机制成文时未证实**（如实按推断写，勿升级成定论）。
 - `[未证实]` **Windows 上没有 LeakSanitizer**（泄漏检测目前只写在 Linux 腿的 `detect_leaks=1`，§1.2）
   ⇒ 本机路径**不给**泄漏检测这一维。
-- `[事实]` 板/CI 的覆盖状态**不变**：板不做、CI 腿是否跑过未证实（§1.2）。本机这条路**替代不了** CI 腿
-  （环境不同、且本机禁 push）。
+- `[事实]` 板侧不做 sanitizer；CI 腿已有一次全绿运行记录（§0.1/§1.2，2026-10-23 run 39877724768）。
+  本机这条窄路仍**替代不了** CI 腿（环境不同、且本机禁 push）。
 - `[历史]` 旧台账（2026-10-02 的更正记录）当时写"**唯一残留**是'sanitizer 下的套件真绿'
   仍标**未验证（待 CI）**（本机无 `libasan`…）" —— 该记录**按原样保留**；其中"本机"这半句在 2026-10-06
   被上文的窄路限定掉了（"真绿"现在**有一份本机观测**，仍**不等于** CI 腿已验）。
 
-### 1.2 ② **门禁化**靠什么验？—— 本机有手工窄路（§1.1） + CI 一条腿，而那条腿的触发 `[未证实]`
+### 1.2 ② **门禁化**靠什么验？—— 本机有手工窄路（§1.1） + CI 一条腿（§0.1 已有运行记录）
 
 > **2026-10-06 更正**：标题从"靠什么验"改为"**门禁化**靠什么验"。本机现在**能**跑出 ASan 观测（§1.1），
 > 但那是**手工复现**（环境、运行时 DLL 的 `PATH`、档位都自己配），**替代不了**下面这条腿的 runner 侧接线。
@@ -281,7 +282,8 @@ Windows runner 上执行外置消费端可执行文件时**不返回**（三次�
 4. `[推断]` **把自检换回 `check_cxx_compiler_flag`** ⇒ 回到已实测的假阴性（`CMakeLists.txt:193-199`）：
    在运行库齐备的 Linux 上拒绝可用工具链。
 5. `[事实]` **触发链本身**：删/改 `test_runner.yml` 的 `uses:`，或让它不被默认分支注册 ⇒
-   `ci.yml` 全族（含 sanitizer 腿）无触发器。风险等级：这是**当前唯一装置**，且它的运行状态本来就未证实。
+   `ci.yml` 全族（含 sanitizer 腿）无触发器。风险等级：这是**当前唯一装置**；§0.1 的全绿记录只证明
+   2026-10-23 那次运行，不能替代接线回归检查。
 
 ---
 
@@ -521,7 +523,7 @@ Windows runner 上执行外置消费端可执行文件时**不返回**（三次�
 
 - `[事实]` 清单：`tests/abi/expected_c_api_symbols.txt`（文件头自述 **"THE COUNT IS THESE LINES"**，2026-10-06
   起**行数即答案、正文不写数字**；符号是注释块之后的一段连续行）—— **已删 2 个**
-  （`cppp_is_ready`/`cppp_last_error`），当前符号 **19**，与 `docs/REQUIREMENTS.md` §5.3 的登记值同批改
+  （`cppp_is_ready`/`cppp_last_error`）；符号数量以本条下方的冻结面口径为准，不在说明文字里另写一个旧计数。
   **冻结面口径（本行由 tools/check_doc_claims.py 逐轮核对）**：**15 公开头 + 23 C ABI + 18 插件面声明**。
   （那是三个数的唯一登记处）；**历史注记（2026-10-06 当时）**："另有 N7A 的 `cppp2_apply_tone_sandhi`（+1）与
   N29 的两项**尚未落地** ⇒ 目标 19"。<!-- doc-claims: historical -->
@@ -676,7 +678,7 @@ Windows runner 上执行外置消费端可执行文件时**不返回**（三次�
 2. 把 `cpp_pinyin::vN::` 机械替换成 `cpp_pinyin::v{N+1}::`；
 3. `find_package(cpp-pinyin{N})` / `-lcpp-pinyin{N}` / `CPP_PINYIN{N}_*` 宏 / 词典目录同步换代令牌；
 4. 读该版 CHANGELOG 的 Breaking 段（R2 只覆盖"名字与语义"，行为变更仍以 CHANGELOG 为准）。
-5. **C ABI 消费方（R7）**：20 个**有链接性的函数符号**每代都带令牌（`cppp_open` ⇒ `cppp3_open`）⇒ **必须重编**；
+5. **C ABI 消费方（R7）**：每个**有链接性的函数符号**都带代令牌（数量以冻结清单为准；`cppp_open` ⇒ `cppp3_open`）⇒ **必须重编**；
    旧二进制在新库上会在**链接期/加载期**失败 ✓（这正是不要"运行期静默用到另一代"的手段 ✓）。**类型、枚举常量与宏同样带令牌**
    （`cppp_engine` / `CPPP_OK` 等，与 R7 同一条规则）—— 不带时两代的 `ext/c_api.h` 放进同一 TU 会报 7 个结构体重定义 +
    15 个枚举冲突，而本节承诺"两代的头可同时 include"；按第 3 条同步换掉它们的令牌即可。

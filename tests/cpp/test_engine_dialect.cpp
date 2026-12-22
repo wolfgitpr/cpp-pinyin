@@ -1,6 +1,6 @@
 // Tests for the dialect plugin path: `Dialect` + caller-owned `Registry` + `Engine::open`. Three pins:
-// (1) the built-in facades did not move -- `Mandarin`/`Cantonese` now forward to `Engine`, so these cases
-//     compare the two doors byte for byte on a small sample (candidates and the failed flag included); the
+// (1) the old Mandarin/Cantonese facade classes are gone; these cases compare built-in `Engine::open`
+//     against explicit style enumeration aliases byte for byte on a small sample (candidates included); the
 //     frozen corpus numbers would show such drift only after a full run, and only in aggregate.
 // (2) an out-of-repo dialect works: the probe dictionary is written into the temp directory (nothing
 //     third-language enters `data/dialects`), and its converter WRAPS every reading -- "output == input" cannot
@@ -201,9 +201,8 @@ TEST_CASE("Engine by id reproduces the built-in facades", "[engine][builtin]") {
 
     SECTION("vector and streaming overloads agree with the facades") {
         cpp_pinyin::v2::Engine facade = cpp_test::openDialect("mandarin", root);
-        // Both styles set explicitly on purpose: the two config types have DIFFERENT defaults
-        // (EngineConfig defaults to TONE, EngineConfig to 0), so comparing defaults would be
-        // comparing NORMAL against TONE and would fail for the wrong reason.
+        // Both are the same EngineConfig, but set TONE explicitly on both sides so the comparison
+        // tests the overload rather than relying on how the default-style sentinel is resolved.
         cpp_pinyin::v2::EngineConfig engine_cfg;
         engine_cfg.style = static_cast<int>(cpp_pinyin::v2::MandarinStyle::TONE);
         cpp_pinyin::v2::EngineConfig facade_cfg;

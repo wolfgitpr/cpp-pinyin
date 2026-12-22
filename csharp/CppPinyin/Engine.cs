@@ -352,8 +352,9 @@ namespace CppPinyin2
         /// from the reading.
         /// </para>
         /// <para>
-        /// A style the dialect does not support is the library's normal contract: the reading comes back
-        /// unchanged, not as an error. An empty string is a legitimate answer too (<see cref="Style.Initials"/>
+        /// An explicit style the dialect does not declare is rejected with
+        /// <see cref="CppPinyinInvalidArgumentException"/> before the native call; <see cref="Style.Default"/>
+        /// resolves the dialect's own default. An empty string is a legitimate answer too (<see cref="Style.Initials"/>
         /// of a zero-initial syllable is <c>""</c>), and is returned as such. A
         /// <see cref="CppPinyinInvalidArgumentException"/> means the structure does not denote one syllable
         /// (a separator inside <see cref="Syllable.Initial"/> or <see cref="Syllable.Fin"/>) or carries
@@ -475,8 +476,9 @@ namespace CppPinyin2
 
         /// <summary>
         /// <paramref name="reading"/> in <paramref name="style"/> -- the C face of the dialect's own converter.
-        /// Any notation the dialect reads goes in (tone digits, tone marks, toneless); a style the dialect does not
-        /// support comes back unchanged, which is the library's documented contract, not an error.
+        /// Only the stored form -- letters (including v/ü) plus at most one trailing tone digit, or letters
+        /// alone -- is accepted; marked or malformed spellings are refused. A target style the dialect does
+        /// not declare comes back unchanged, which is the library's contract for this entry, not an error.
         /// </summary>
         /// <remarks>
         /// No v-to-u and no neutral-5: this entry converts styles, and switching the spelling behind the caller's

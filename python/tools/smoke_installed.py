@@ -67,7 +67,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     print("mandarin    :", readings)
 
     # The structural side of the same call, through the two entry points that only exist on the
-    # 20-symbol surface: the default builds no structure, and asking for it yields exactly one
+    # frozen C ABI surface: the default builds no structure, and asking for it yields exactly one
     # reading per span -- which the library's own renderer reproduces byte for byte.
     if any(span.syllables for span in spans):
         print("FAIL: syllables were built without include_reading")

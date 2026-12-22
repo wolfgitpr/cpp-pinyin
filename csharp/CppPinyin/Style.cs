@@ -4,9 +4,10 @@ namespace CppPinyin2
     /// The library's own style numbering (transcribed from <c>Types.h</c> via the verified Python
     /// shell) -- NOT pypinyin's, and deliberately not identical to it.
     /// <para>
-    /// <see cref="Normal"/> (0) is the only value both built-in dialects share; <see cref="FirstLetter"/>
-    /// (3) and <see cref="Tone3"/> (8) exist for both; the rest are Mandarin-only. A style a dialect
-    /// does not support returns the input unchanged, which is the library's contract.
+    /// <see cref="Normal"/> (0), <see cref="FirstLetter"/> (3) and <see cref="Tone3"/> (8) exist for both
+    /// built-in dialects; the rest are Mandarin-only. The query/rendering methods reject an explicit style
+    /// the dialect does not declare with <see cref="CppPinyinInvalidArgumentException"/>; only
+    /// <see cref="Engine.ToneConvert"/> keeps the library's pass-through for an unsupported style.
     /// </para>
     /// <para>
     /// <see cref="Default"/> (-1) is not a style: it is the sentinel "whatever this dialect defaults

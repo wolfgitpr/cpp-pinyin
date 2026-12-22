@@ -8,8 +8,9 @@ name: C/C++ CI
 #   * its old branch-only triggers are the reason a release tag ran no CI whatsoever, so nothing ever
 #     compared the tag against the one version source. test_runner.yml triggers on tags as well.
 #
-# Consequence to keep in mind: until test_runner.yml is on the default branch and registered, nothing
-# triggers this workflow. The jobs themselves are unchanged.
+# This was originally written before test_runner.yml was registered: until then nothing triggered this
+# workflow. Since 2026-10-23 the chain has run green (run 39877724768; docs/STABILITY.md section 0.1).
+# The jobs themselves are unchanged.
 on:
   workflow_call:
 

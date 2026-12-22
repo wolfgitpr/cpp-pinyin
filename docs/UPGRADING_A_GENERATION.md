@@ -13,16 +13,19 @@
    `generation_dirs()` / 三个扫描面 / **导出宏按文件解析** ✓。
 2. **换代**：库自身换代（`retag_to_three(t, 3)` 的等价动作：`cpp_pinyin::v2`→`v3`、`CPP_PINYIN2_`→`CPP_PINYIN3_`、
    `cpp-pinyin2`→`cpp-pinyin3`、`VERSION 2.0.0`→`3.0.0` ✓）+ **新增 14 个 v3 头目录** ✓。
-3. **三张冻结清单按代补行** ✓：`tests/abi/expected_public_headers.txt`（+14 行 ✓）、`expected_plugin_surface.txt`（+18 行 ✓）、
-   以及**每代一份** `expected_public_names.vN.txt` ✓（C 符号清单是**按名字键控**的 ✓：D21 落地后每代名字不同 ⇒ 也要补行 ✓）。
-4. **`docs/REQUIREMENTS.md:412` 的三元计数** ✗ <!-- doc-claims: historical --> `15 公开头 / 22 C ABI / 18 插件面声明` ✓，该行**自述由 `check_doc_claims.py` 机器校验** ✓ ⇒ v3 日必须改成 **28 / 20 / 38** ✓（C ABI 是改名不是加名 ✓）；顺带核 `:415`（配置矩阵计数与指纹权威 ✓，预计不变 ✓）。
+3. **六张冻结清单按代补行或重新生成**：`expected_public_headers.txt`、`expected_plugin_surface.txt`、
+   每代一份的 `expected_public_names.vN.txt`、`expected_public_members.txt`、`expected_c_api_symbols.txt` 与
+   `expected_c_api_signatures.v2.txt`。具体路径、当前行数与生成命令以 `docs/CONTRACT.md` §1 和门禁实跑为准，
+   不要沿用旧演练的增量算术。
+4. **`docs/REQUIREMENTS.md` 的冻结面计数与配置矩阵**由 `check_doc_claims.py` 机器校验：v3 日按当时六张清单
+   的实测值更新，不预填旧目标数（此前的 `15 / 22 / 18 → 28 / 20 / 38` 是压缩前演练快照，已作废）。
 5. **`version.props` 跟着抬** ✓（实测判词：`version.props says 2.0.0 but CMakeLists.txt says 3.0.0` ✓）；
    **文档里的构建名也要跟着换** ✗（`retag_to_three` 不覆盖 `docs/**` ✓，G1 的令牌区也不含 docs ✓）。
 6. **移除掉出窗口的一代** ✓（v3 发布时删 v2 ⇒ 树里仍是两代 ✓）。**实测**：忘了删 ⇒ `check_version_tokens` 判红且只此一条：
    `generations present [2, 3, 4] -- at most TWO may ship` ✓；删掉后 ⇒ **PASS** ✓。
 7. **跑整套**：`ctest`（`TEMP/TMP` 指向树内 ✓）+ 全部门禁 ✓ + `verify_build_dependent.py --authorised` 的 v3 节 ✓。
 
-**v3 那天最容易漏的三件事**（都有实测判词 ✓）：① 三张清单**按代补行**（漏 ⇒ "frozen … that are gone" 判红 ✓）；
+**v3 那天最容易漏的三件事**（都有实测判词 ✓）：① 冻结清单**按代补行或重生成**（漏 ⇒ "frozen … that are gone" 判红 ✓）；
 ② **`version.props`**（漏 ⇒ 版本链判红 ✓）；③ **删掉老一代**（漏 ⇒ 窗口判据判红 ✓）。
 
 
@@ -36,7 +39,7 @@
 | — | **数据面的 `format.txt`**（每个方言目录一份，内容 = 数据格式代） | 每方言 1 个文件 | 新一代树的方言目录一旦带 `dialect.json` 却缺标记 ⇒ **引擎按 R13 拒绝加载**（`Code::Load`，消息含目录/发现值/支持上限），门禁也会因「无角色覆盖的文件」报错 —— **两处都红**（2026-10-16 实测：`format.txt` 未声明时 ctest 与门禁同时红） |
 | 1 | 库自身换代号：`cpp_pinyin::v2`→`v3` ✓、`CPP_PINYIN2_`→`CPP_PINYIN3_` ✓、`cpp-pinyin2`→`cpp-pinyin3` ✓ | 13 处产品名硬编码 ✓（泛化补丁已随第 3 批进树 ✓） | `check_version_tokens` 判红 ✓（G1 ✓） |
 | 2 | 新增 **14 个 v3 头目录/文件** ✓ | 14 ✓ | G1 判红（头集与冻结清单不一致 ✓） |
-| 3 | 三张冻结清单**按代补行** ✓ | +14 头 ✓ / +18 插件面 ✓ / 每代一份名字清单 ✓ | 各自的比对门禁判红 ✓（三张都演练过 ✓） |
+| 3 | 冻结清单**按代补行或重生成** | 以当前六张清单的实测值为准 | 各自的比对门禁判红 |
 | 4 | `CMakeLists.txt` 的 `VERSION` 与包名 ✓ | 1 处 ✓ | `version.props` 链与 G1 判红 ✓ |
 | 5 | 删掉出窗口的一代 ✓ | — | G1 单条判红：`generations present [2, 3, 4] -- at most TWO may ship` ✓ |
 
@@ -54,12 +57,12 @@
 |---|---|---|---|
 | 1 | 库自身换代号：`cpp_pinyin::v{N-1}`→`v{N}` ✓、`CPP_PINYIN{N-1}_`→`CPP_PINYIN{N}_` ✓、`cpp-pinyin{N-1}`→`cpp-pinyin{N}` ✓ | **令牌里的数字** ✓ | `check_version_tokens` 判红 ✓（漏了即红 ✓） |
 | 2 | 新增 **这一代的头目录/文件** ✓ | **头文件集合**（每代各一套 ✓） | G1 判红（头集 ≠ 冻结清单 ✓） |
-| 3 | 三张冻结清单**按代补行** ✓（头 ✓ / 插件面 ✓ / 每代名字清单 ✓） | **行数** ✓ | 各自的比对门禁判红 ✓ |
+| 3 | 冻结清单**按代补行或重生成**（当前共六张，见 `docs/CONTRACT.md` §1） | **行数与签名基线** | 各自的比对门禁判红 |
 | 4 | `CMakeLists.txt` 的 `VERSION` 与包名 ✓ | **版本号** ✓ | `version.props` 链与 G1 判红 ✓ |
 | 5 | **删掉出窗口的那一代** ✓ | **哪一代出窗** ✓（第 N 日删 `v{N-2}` ✓） | G1 单条判红：`generations present […] -- at most TWO may ship` ✓ |
 
 **⇒ 一句话** ✓：**"第 N 日"= 上表五步 + 把 N 代进两处（令牌数字 ✓ / 出窗代 ✓）** ✓ —— **判词集完全不变** ✓✓
-（这也是 §5.19「N-无关」结论在**操作层**的对应物 ✓：设计 N-无关 ✓ **配方同样 N-无关** ✓）。
+（设计上的 N-无关结论在**操作层**的对应物：**配方同样 N-无关**）。
 **⇒ 演练覆盖** ✓：`rehearse_v4_window.py` 已证明**第 5 步在 N=4 时会正确判红 ✓**（0.9 秒 ✓，三代树 ⇒ 删一代 ⇒ 判绿 ✓）；
 其余四步的等价性证据见本节上方 ✓（**逐字节可复现** ✓）。
 
@@ -118,4 +121,3 @@
   永远不改已有签名。
 
 本文件自足：不依赖任何已删除草案的节号。
-

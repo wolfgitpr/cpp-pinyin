@@ -190,8 +190,8 @@ check_rc=$?
 tail -n 5 "$STAGE/check-wheel.txt"
 check "check_wheel.py accepts the wheel" "$([ "$check_rc" = 0 ] && echo 1 || echo 0)" "exit $check_rc"
 # check_wheel.py expects this host's platform tag; on a macOS host that is what it reads from the wheel
-# name, so a mismatch here means the wheel was built for another macOS architecture than this machine --
-# worth seeing, not worth failing over, which is why it is reported rather than asserted.
+# name, so a mismatch here means the wheel was built for another macOS architecture than this machine.
+# The check above counts that as a failure; this note only explains the likely reason.
 if [ "$check_rc" != 0 ]; then
     echo "  note: check_wheel.py also compares the platform tag against this host; on a wheel built for"
     echo "        another architecture that comparison is expected to fail while the member set is fine."

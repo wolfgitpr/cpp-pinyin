@@ -254,8 +254,8 @@ class ToneSandhiOpts(ctypes.Structure):
         ("third_tone", ctypes.c_int32),
         ("bu", ctypes.c_int32),
         ("yi", ctypes.c_int32),
-        # Claims the trailing padding, as c_api.h:357-359 states: the three switches end at 20 while
-        # sizeof is 24, and an unpinned four-byte hole is where a later field would silently land.
+        # Claims the trailing padding as the cppp2_tone_sandhi_opts comment in c_api.h states: the
+        # three switches end at 20 while sizeof is 24; reserved_0 occupies that hole explicitly.
         ("reserved_0", ctypes.c_int32),
     ]
 

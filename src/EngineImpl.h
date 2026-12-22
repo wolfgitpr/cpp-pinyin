@@ -105,8 +105,8 @@ namespace cpp_pinyin::v2
         /// stored as and does NOT consult this table -- see applyTone() for why (the sibling
         /// experiment in docs/PERFORMANCE.md 4.15.5 lost 9.7% by putting a table between the hot path
         /// and the data). What the table is for: the structure of every reading the engine can report,
-        /// which `Segment` will carry in a later slice, and the load-time proof that each stored
-        /// spelling IS its structure's own surface (`PreparedReading::rebuilt`).
+        /// which `Segment` carries when `includeReading` is true (attachReading/attachWordReading), and the load-time
+        /// proof that each stored spelling IS its structure's own surface (`PreparedReading::rebuilt`).
         detail::ReadingTable m_readings{detail::ToneNotation::toneMarked};
         bool m_ready = false;
         /// Why the last load failed, empty when everything loaded. Surfaced through the
@@ -290,8 +290,8 @@ namespace cpp_pinyin::v2
             bool neutralTone5;
         };
 
-        /// Marks row `zhIndex` decided and returns it. `character` is already filled in by `assemble()`
-        /// from the ORIGINAL token, so only reading/candidates/failure_kind are written by the caller.
+        /// Marks row `zhIndex` decided and returns it. `text` is already filled in by `assemble()` from
+        /// the ORIGINAL token; callers still write rendered/reading/candidates/failure_kind.
         Segment &commitRow(size_t zhIndex, size_t &decided, std::vector<Segment> &out,
                            const std::vector<uint32_t> &tokenOf) const;
 

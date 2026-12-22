@@ -101,10 +101,10 @@ def _library() -> ctypes.CDLL:
 class Style(IntEnum):
     """The library's own style numbering -- NOT pypinyin's.
 
-    ``NORMAL`` (0) is the only value both built-in dialects share; ``FIRST_LETTER`` (3) and
-    ``TONE3`` (8) exist for both; the rest are Mandarin-only. A style a dialect does not
-    support returns the input unchanged, which is the library's documented contract, and this
-    shell does not second-guess it.
+    ``NORMAL`` (0), ``FIRST_LETTER`` (3) and ``TONE3`` (8) exist for both built-in dialects; the
+    rest are Mandarin-only. Query/rendering methods reject an explicit style the dialect does not
+    declare with :class:`InvalidArgumentError`; only :meth:`Engine.tone_convert` keeps the
+    library's pass-through for an unsupported style.
 
     ``DEFAULT`` (-1) is not a style: it is the sentinel "whatever this dialect defaults to",
     and it is what every entry point below asks for when the caller names no style. The
@@ -346,8 +346,8 @@ def _checked_opts(handle, dialect_id, style, **kw):
 class Engine:
     """One dialect over one dictionary root, backed by one ``cppp2_engine *``.
 
-    Use it as a context manager, or call :meth:`close`. After ``close()`` every method raises
-    ``ValueError`` -- including a second ``close()``, which is a no-op instead.
+    Use it as a context manager, or call :meth:`close`. After ``close()`` every query/load method
+    raises ``ValueError``; calling ``close()`` again is an idempotent no-op instead.
 
     Reads (``query``, ``readings``, ``to_simplified``, ``is_polyphonic``) are safe from
     several threads at once on the same engine. ``load_user_dict`` and
@@ -419,7 +419,7 @@ class Engine:
         importlib.resources.files(). Measured on real interpreters: resources.files() exists only from
         Python 3.9, and it was the single thing pinning this package's floor there -- on 3.8 the whole
         suite failed with "module 'importlib.resources' has no attribute 'files'". With this line the same
-        91 tests pass on 3.8.10 as on 3.9 through 3.13. The package is a regular package installed as
+        91-test suite also ran on 3.8.10 (the project floor is now 3.9). The package is a regular package installed as
         ordinary files, which is the case this has to handle; nothing here claims to serve a zipimport or
         namespace-package layout.
         """
@@ -700,9 +700,10 @@ class Engine:
         notation. Passing a reading from another dialect's engine would render the wrong bytes,
         which is why the dialect comes from this handle rather than from the reading.
 
-        A style the dialect does not support is the library's normal contract: the reading comes
-        back unchanged, not as an error. An empty string is a legitimate answer too (``INITIALS`` of
-        a zero-initial syllable is ``""``), and is returned as such. An
+        An explicit style the dialect does not declare is rejected with :class:`InvalidArgumentError`
+        before the native call; ``Style.DEFAULT`` resolves the dialect's own default. An empty string
+        is a legitimate answer too (``INITIALS`` of a zero-initial syllable is ``""``), and is returned
+        as such. An
         :class:`InvalidArgumentError` means the structure does not denote one syllable (a separator
         inside ``initial``/``fin``) or it carries neither a ``spelling`` nor a projection that can
         rebuild one -- passing a reading that came out of :meth:`query` always has the spelling.
@@ -743,9 +744,10 @@ class Engine:
     def tone_convert(self, reading: str, style: "Style" = None) -> str:
         """``reading`` rendered in ``style`` -- the dialect's own converter, through the C ABI.
 
-        Any notation this dialect reads goes in (``"ni3"``, ``"nǐ"``, ``"ni"``); a style the dialect does not
-        implement comes back unchanged, which is the library's contract rather than an error. No v-to-u and no
-        neutral-5: this converts styles, and changing the spelling would make it look like a different reading.
+        Only the stored form -- letters (including ``v``/``ü``) plus at most one trailing tone digit, or
+        letters alone -- is accepted; marked or malformed spellings raise ``ValueError``. A target style the
+        dialect does not declare comes back unchanged, which is the library's contract for this entry rather
+        than an error. No v-to-u and no neutral-5: this converts styles, not the reading's identity.
         """
         lib = _library()
         handle = self._require_handle()

@@ -56,8 +56,8 @@ endforeach()
 add_executable(CppPinyinTests ${_catch2_src})
 
 # The S5 producer/renderer (`src/toneUtil/ReadingCodec.{h,cpp}`) is a library internal: it is not one
-# of the installed headers (`tests/abi/expected_public_headers.txt` is that list's authority and counts 15 as
-# of 2026-10-21; this comment said 16 until 2026-10-10 and then 14 -- which is why it no longer repeats a number), and `ToneNotation`/`parseReading`/`surfaceOf` are not exported from the
+# of the installed headers (`tests/abi/expected_public_headers.txt` is the authority; this comment does
+# not repeat its count). `ToneNotation`/`parseReading`/`surfaceOf` are not exported from the
 # shared library. test_syllable_producer.cpp therefore compiles its translation unit directly -- the
 # same arrangement DictSelfCheck uses for the dict layer. ManToneUtil.cpp comes along because
 # `tone3ToTone` is only exported inside the library (it is what ManTone::normalizeReading calls), and
@@ -469,12 +469,10 @@ set_tests_properties(HeaderSelfCheck PROPERTIES RUN_SERIAL TRUE)
 # build instead of hiding inside the library (AC-3). No Catch2 here either: a library-free driver
 # needs no framework, and the point is precisely that nothing else is pulled in.
 file(GLOB _dict_src CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/src/dict/*.cpp)
-# DictUtil.cpp is the dict layer's file I/O implementation; it lives in src/dict/, so it
-# U16Str.cpp (utf8 -> utf16) is the same story. Both are dict-layer prerequisites, not tone/engine code. Moving
-# DictUtil.{h,cpp} into src/dict/ is the follow-up that would make this line unnecessary -- and it is
-# also what AC-3's directory rule asks for.
+# DictUtil.cpp is already in src/dict/ and comes in through `_dict_src`. U16Str.cpp (utf8 -> utf16)
+# is the remaining explicit source: also a dict-layer prerequisite, but outside that directory.
 add_executable(DictSelfCheck ${CMAKE_CURRENT_SOURCE_DIR}/dict/selfcheck_main.cpp
-    ${CMAKE_SOURCE_DIR}/src/dict/DictUtil.cpp ${CMAKE_SOURCE_DIR}/src/U16Str.cpp ${_dict_src})
+    ${CMAKE_SOURCE_DIR}/src/U16Str.cpp ${_dict_src})
 target_include_directories(DictSelfCheck PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/include)
 # U16Str.cpp defines utf8strToU16str as CPP_PINYIN2_EXPORT; compiling it without the export define would
 # make every user of it expect a dllimport and fail at link time. Same define as the library.

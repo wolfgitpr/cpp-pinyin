@@ -5,7 +5,7 @@
 
 **行号口径**：本文所有 `文件:行` 均在本仓 `v2` 分支上**逐条读过**；引用前请自行复核——行号会漂，提交也会被
 压缩改写，所以这里不钉哈希，以你读到的这棵树为准。
-未复核的项在 §8 标「未验证」。
+尚未复核的项在各节按日期明确标「未验证」，不当作现行结论。
 
 ---
 
@@ -29,7 +29,7 @@ pinyin-makedict 产出 out/dict/<lang>/  ──►  cpp 侧【只读】指向该
 
 | 事实 | 证据 |
 |---|---|
-| 新语种一律留在词典仓库，**与本仓无写入关系** | `docs/DECISIONS.md` §2.1:617` |
+| 新语种一律留在词典仓库，**与本仓无写入关系** | `docs/DECISIONS.md` §2.1 D3 |
 | 本仓目录集合**恰好**是 `{mandarin, cantonese}` | `tests/data/dialect_set/expected_dialects.txt`（两行） |
 | 第一道门禁：目录名 + 运行时注册 id **双腿严格相等** | `tests/data/dialect_set/check_dialect_set.cmake`（139 行）：目录腿 `:100-105`，注册表腿 `:118-137` |
 | 门禁自证：合成"多一个目录"必须红 | 同上 `:55-95`；`:72` 合成的正是 `synth/extra/teochew` |
@@ -56,7 +56,7 @@ pinyin-makedict 产出 out/dict/<lang>/  ──►  cpp 侧【只读】指向该
 | `phrases_map.txt` | ✅ | 滑动窗口的闸门位图 |
 | `trans_word.txt` | ✅ | **繁→简**单字映射（`魚:鱼`；生成器产物实测如此） |
 | `user_dict.txt` | 可选 | 实测粤语这份是 **0 字节**（允许为空）；**生成器不产出它**（C++ 侧 `src/EngineImpl.cpp:56-71` 可选加载） |
-| `dialect.json` | 打包/门禁用 | **引擎不读它**（装载名单里没有它） |
+| `dialect.json` | 打包/门禁用 | **不是数据表，但引擎会读它**：`src/Engine.cpp` 的 `checkDictManifest` 读取 `min_library` 并决定是否 `DictIncompatible`；其余清单由加载器/打包门禁处理 |
 | `License.txt` | 建议 | 许可随数据走 |
 
 - **装载名单的唯一权威**：`src/EngineImpl.cpp:42-47`（四张表，按 `phrases_map` → `phrases_dict` → `word` → `trans_word` 顺序）。
@@ -73,13 +73,11 @@ pinyin-makedict 产出 out/dict/<lang>/  ──►  cpp 侧【只读】指向该
 
 ### 3.1 树外接入（本仓路线的**唯一**形态，评估就用这个）
 
-`include/cpp-pinyin2/ext/Dialect.h:15-17` 原文：
-
-> `Adding a dialect does NOT require touching this library: provide dictionary files, a ToneConverter subclass, and one Dialect, then hand either to Pinyin::Engine (directly, or through DialectRegistry so it can be addressed by id).`
-
-具体：`Dialect`（`include/cpp-pinyin2/ext/Dialect.h`）是聚合类型，字段 `id`、`dictSubDir`（空则等于 `id`）、
-`tone`（按值）、`supportsVToU`、`supportsNeutralTone5`、`postProcess`（只对返回 `Result` 的 query 生效）。
-拿到后可直接构造 `Engine(dialect, dictRoot)`；要按 id 解析，就用**调用方自持**的注册表：`cpp_pinyin::v2::Registry registry;`（`include/cpp-pinyin2/ext/Registry.h` 的 `Registry` 类与它的默认构造 —— 构造即含两个内置方言）→ `registry.add(id, creator)`（creator 的类型是 `DialectCreator`）→ `Engine::open(registry, dictRoot, id)`（`Engine.h` 的 `open` 注释里有原文示例）。**2026-10-05（S3）起没有自注册宏、也没有进程级注册表** —— 见本页末尾那节的作废说明。
+具体：`Dialect`（`include/cpp-pinyin2/ext/Dialect.h`）是描述方言的聚合类型；当前字段与注释
+以该头文件为准，包括 `id`、`dictSubDir`、`tone`、`styles`、能力开关（`supportsVToU` /
+`supportsNeutralTone5`）、`toneSandhi` 与 `postProcess`。早期草稿里的 `Pinyin::Engine` /
+`DialectRegistry` 名字已不存在；现行入口是 `cpp_pinyin::v2::Engine` 与 `Registry`。
+拿到后可直接构造 `Engine(dialect, dictRoot)`；要按 id 解析，就用**调用方自持**的注册表：`cpp_pinyin::v2::Registry registry;`（`include/cpp-pinyin2/ext/Registry.h` 的 `Registry` 类与它的默认构造 —— 构造即含两个内置方言）→ `registry.add(id, creator)`（creator 的类型是 `DialectCreator`）→ `Engine::open(registry, dictRoot, id)`（`Engine.h` 的 `open` 注释里有原文示例）。**2026-10-05（S3）起没有自注册宏、也没有进程级注册表。**
 `include/cpp-pinyin2/ext/Dialect.h` 的 `Dialect` 注释明确 **`Dialect` 不携带词典路径、不携带已加载状态**；`include/cpp-pinyin2/ext/Registry.h` 的 `resolve` 注释明确解析失败
 **不得**被当成"回落到普通话"；`postProcess` 的注释明确消歧窗口**冻结**，不要在 `postProcess` 里重造引擎。
 
@@ -267,4 +265,3 @@ pinyin-makedict 产出 out/dict/<lang>/  ──►  cpp 侧【只读】指向该
 **两条规矩**：能从树或 manifest 派生的**一律派生**；不能派生的（如写进 header 的槽位号）必须**响亮自检**
 （点名 + 非零退出）。完整版——三条规矩、判断标准、以及词典仓那两处同类坑——见词典仓 `TOOLING.md` §7
 （口径单点在那里，本页不再复述，避免又造出一份"同一事实两处权威"）。
-

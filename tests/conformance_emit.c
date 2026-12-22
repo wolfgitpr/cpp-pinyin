@@ -194,9 +194,8 @@ static void json_string(FILE *out, const char *s) {
 static int query_syllables(const cppp2_engine *engine, const conf_case *c, cppp2_result **out) {
     cppp2_query_opts opts;
     memset(&opts, 0, sizeof opts);
-    /* Declared size FIRST: cppp2_query_opts_init only writes the fields inside it (decision D19), so
-       calling init on a zeroed struct_size would leave every field at whatever the memset put there
-       and quietly stop honouring the library's defaults. */
+    /* Declared size FIRST: a caller with an older, smaller prefix must announce it before init or
+       query. init treats zero/non-plausible sizes as "initialise the whole current struct" (D19). */
     opts.struct_size = sizeof opts;
     cppp2_query_opts_init(&opts);
     opts.style = c->style;
@@ -437,7 +436,7 @@ static int emit_scale(FILE *out, const cppp2_engine *engine) {
     text[used] = '\0';
 
     memset(&opts, 0, sizeof opts);
-    opts.struct_size = sizeof opts; /* before init, for the reason given in query_syllables */
+    opts.struct_size = sizeof opts; /* whole current declaration; same ordering rule as query_syllables */
     cppp2_query_opts_init(&opts);
     opts.style = 8; /* TONE3, the style with the most structure to lose */
     if (cppp2_query(engine, text, &opts, &res) != CPPP2_OK) {

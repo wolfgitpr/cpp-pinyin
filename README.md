@@ -18,7 +18,8 @@ A C++17 library for converting Chinese characters to Pinyin (Mandarin) and Jyutp
 - Multiple tone styles (Unicode marks, numbered, plain)
 - Initials (声母) and finals (韵母) styles, aligned with python-pinyin
 - Optional Mandarin tone-sandhi post-pass (三声连读 / 不 / 一) for TONE3 output
-- Unicode range: \[0x4E00, 0x9FFF\] (CJK Unified Ideographs basic block)
+- `isHanzi` Unicode ranges: `[0x3400, 0x4DBF]`, `[0x4E00, 0x9FFF]`, `[0xF900, 0xFAFF]`
+  (the dictionary's own coverage is a separate fact; see `G2pglobal.h`)
 - Performance and accuracy figures are deliberately **not** duplicated here — numbers drift out of sync when copied.
   The single authority is [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md) for measured values, and `ctest` for what is
   actually enforced on every build. (The figures once printed here — throughput, no-tone accuracy on a lyrics set, and
@@ -125,7 +126,7 @@ the first test runs, with `Win32Exception (5): Access denied` raised by VSTest's
 drives xunit's own engine over the same assemblies instead, proving itself with `--self-test` first. CI runs
 `dotnet test` on three operating systems; whether that job passes is for the job's own result to say, not for
 this note. Measurements and the two traps this runner codes around:
-[`docs/DECISIONS.md` §2.1](./`docs/DECISIONS.md` §2.1) V30.
+[`docs/DECISIONS.md` §2.1](./docs/DECISIONS.md) V30.
 
 ## Quick Start
 
@@ -457,7 +458,7 @@ including which document owns which fact.
 | Document | Contents |
 |---|---|
 | [`docs/DECISIONS.md`](./docs/DECISIONS.md) | **决策号唯一登记处 + 现行裁定**：各系列记号的含义、D 号分段、算法冻结区 K1–K8、验收线、性能与测量纪律、明确不做清单 |
-| [`docs/DECISIONS.md` §2.1](./`docs/DECISIONS.md` §2.1) | 打包与发布：轮子/nupkg 矩阵、版本链、插件/打包决策台账 |
+| [`docs/DECISIONS.md` §2.1](./docs/DECISIONS.md) | 打包与发布：轮子/nupkg 矩阵、版本链、插件/打包决策台账 |
 | [`docs/REQUIREMENTS.md`](./docs/REQUIREMENTS.md) | 需求契约：跨轮硬约束索引（算法冻结区、准确率门禁、跨平台） |
 | [`docs/CONTRACT.md`](./docs/CONTRACT.md) | 用户面契约：C ABI 增长规则、失败值域、结构化读数开关 |
 | [`docs/STABILITY.md`](./docs/STABILITY.md) | 稳定性政策 R1–R16、跨代兼容窗口、注册用例数的唯一权威 |

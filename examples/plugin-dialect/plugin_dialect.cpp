@@ -103,7 +103,7 @@ int main(int argc, char **argv) {
         return 1;
     }
 
-    cpp_pinyin::v2::EngineConfig config;  // style 0 for both engines -- but read what that means two lines down
+    cpp_pinyin::v2::EngineConfig config;  // default sentinel (-1); each dialect resolves it differently
     const std::string text = "你好世界";
     const std::string fromBuiltIn = builtIn.value().query(text, config).value().join();
     const std::string fromPlugin = demo.value().query(text, config).value().join();
@@ -112,10 +112,10 @@ int main(int argc, char **argv) {
     std::cout << "plugin   : " << fromPlugin << "\n";
 
     // The two outputs differ by more than the transform, and that is the fact worth reading here: a
-    // style number means whatever the dialect defining it says it means. Mandarin's slot 0 turns the
-    // tone-marked dictionary reading into unmarked pinyin; this dialect's slot 0 passes the reading
-    // through and upper-cases the ASCII. So the expectation below is this dialect's OWN invariant --
-    // the converter ran and left no lowercase ASCII -- rather than a comparison between the two
+    // style number means whatever the dialect defining it says it means. Built-in Mandarin resolves
+    // the default sentinel to TONE (tone-marked output); this dialect declares no styles, so its
+    // fallback slot 0 passes the stored reading through and upper-cases ASCII. The expectation below is this dialect's
+    // OWN invariant -- the converter ran and left no lowercase ASCII -- rather than a comparison between the two
     // dialects, which would be comparing two different conventions.
     if (fromPlugin.empty()) {
         std::cerr << "the registered dialect produced no output at all\n";
