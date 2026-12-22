@@ -25,7 +25,7 @@
 | **K1** 分词 | ASCII 字母连续串合并为一 token；假名 1–2 字符（后接“小假名”取 2）；其余非空白字符各成一 token；**空白被跳过**（实现认 ASCII 空格 + C0 控制字符 + Unicode Zs；公开谓词 `isSpace` 只认 U+0020）。实现：`EngineImpl::splitInput()`。 |
 | **K2** 汉字定位与繁简 | 仅当 token 首字符**繁简转换后**能在 `word.txt` 查到读音，才进入“待注音”序列。实现：`EngineImpl::assemble()` 的 token 循环。 |
 | **K3** 单字读音 | 取 `word.txt` 中**顺序第 0 个**为默认读音（无频率/权重）；候选去重保首次出现顺序；查不到则 `failure_kind != Ok`、`rendered == text`。实现：`EngineImpl::applyTone()`、`EngineImpl::defaultReadings()`。 |
-| **K4** 多音字判定 | 依据是 **`phrases_map.txt` 是否含该字**，**不是** `word.txt` 有几个读音；`isPolyphonic` 以“该字开头的词组”为准（两层短语起点位图取或）。 |
+| **K4** 多音字判定（宽词首查找闸门） | `isPolyphonic` 回答查询窗口的**宽松词首查找闸门**是否标记首字符：内置 `phrases_map.txt` 起点位图 OR 用户短语键起点位图。它**不是** `word.txt` 的读音数判定，也**不严格等于**“存在以该字开头的词组”（如 `银` 开 `银行` 但闸门为 false，`行` 为 true），且不做繁简归一（`發` false、`发` true）。回归见 `tests/cpp/test_engine_dialect.cpp` 的 n15 用例。 |
 | **K5** 四方向滑动窗口 | 长度 4→2 递减；每轮依次试 ①②③④；任一命中即**停止整个窗口搜索**；命中后**覆盖** `offset..offset+len-1`（允许覆盖先前结论，**不得顺手修正**）。实现：`EngineImpl::queryRawInto()`、`EngineImpl::emitPhrase()`。 |
 | **K6** 用户词典 | 用户词典优先级最高，命中即用；`clear=true` 先清空再加载；`loadUserDict(path, false)` 叠加时不得丢掉内置词组。实现：`EngineImpl::loadUserDict()` / `loadUserDictLayer()` / `rebuildPhrases()`、`DictUtil::loadAdditionalDict()`。 |
 | **K7** 样式转换 | 与 pypinyin 的 tone/tone2/tone3/bopomofo/first_letter 规则对齐。实现：`src/toneUtil/ManTone.cpp`、`src/toneUtil/CanTone.cpp`。 |

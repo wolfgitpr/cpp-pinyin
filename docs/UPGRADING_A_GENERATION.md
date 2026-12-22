@@ -18,7 +18,7 @@
 6. **Python 消费方**：分发名与导入包都带代令牌（R15）。当前 v2 是分发名 `cpp-pinyin2`、导入包 `cpp_pinyin2`（`import cpp_pinyin2`）；升级到下一大版本时按目标版 CHANGELOG/STABILITY 同步更换这两处。
 7. **C# 消费方**：`using` 命名空间与程序集名带代令牌（当前 v2 为 `CppPinyin2`）；升级时替换源码中的 `using` 与项目引用。
    NuGet `PackageId` 是 R15 的刻意例外：当前冻结值仍是 `CppPinyin`（`tools/check_bindings.py` 的 `CSHARP_IDENTITY`），不要按 `N+1` 模式猜包 id，以目标版该表和 CHANGELOG 为准。
-8. **运行时确认**：库内无全局态，两代可同进程共存；唯一的运行时代际探针是 `cppp_version()`（C ABI，C++ 亦可调用），返回值跟随根 `CMakeLists.txt` 的包版本（R1、R8）。
+8. **运行时确认**：库内无全局态，两代可同进程共存；唯一的运行时代际探针是 `cppp2_version()`（泛称 `cppp{N}_version()`，C ABI，C++ 亦可调用），返回值跟随根 `CMakeLists.txt` 的包版本（R1、R8）。
 9. **重新验收**：按目标版 CHANGELOG、`docs/CONTRACT.md` §1 与 `docs/STABILITY.md` §0 跑对应门禁；兼容性测试以该代冻结清单与 ABI 基线为准。
 
 ## 2.x 内的点名迁移（2026-10-18）

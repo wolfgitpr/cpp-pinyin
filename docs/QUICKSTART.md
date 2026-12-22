@@ -61,8 +61,8 @@ for span in engine.query("你好世界", style=Style.TONE3, include_candidates=T
 ```bash
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCPP_PINYIN2_BUILD_TESTS=OFF
 cmake --build build
-python csharp/tools/emit_build_info.py --native build/bin/libcpp-pinyin2.dll   # MinGW 名；MSVC 为 cpp-pinyin2.dll；生成 version.props / BuildInfo.g.cs（不入库）
-python csharp/tools/run_tests.py --native-dir build/bin                       # 可选：壳测试
+python csharp/tools/emit_build_info.py --native "$PWD/build/bin/libcpp-pinyin2.dll"   # MinGW 名；MSVC 为 cpp-pinyin2.dll；生成 version.props / BuildInfo.g.cs（不入库）
+python csharp/tools/run_tests.py --native-dir "$PWD/build/bin"                       # 可选：壳测试；必须传绝对路径，不能写相对 build/bin
 ```
 
 ```csharp
@@ -151,8 +151,8 @@ for span in engine.query("你好世界", style=Style.TONE3, include_candidates=T
 ```bash
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCPP_PINYIN2_BUILD_TESTS=OFF
 cmake --build build
-python csharp/tools/emit_build_info.py --native build/bin/libcpp-pinyin2.dll   # MinGW name; MSVC uses cpp-pinyin2.dll; writes version.props / BuildInfo.g.cs (untracked)
-python csharp/tools/run_tests.py --native-dir build/bin                       # optional shell tests
+python csharp/tools/emit_build_info.py --native "$PWD/build/bin/libcpp-pinyin2.dll"   # MinGW name; MSVC uses cpp-pinyin2.dll; writes version.props / BuildInfo.g.cs (untracked)
+python csharp/tools/run_tests.py --native-dir "$PWD/build/bin"                       # optional shell tests; pass an absolute path, not relative build/bin
 ```
 
 ```csharp

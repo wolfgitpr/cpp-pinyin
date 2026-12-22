@@ -184,7 +184,7 @@ C4/N27 同时做了一件**源级破坏**与一件**行为破坏**，都归在"�
 | R12 | 文档、示例与迁移指南只承诺 R2 窗口，不得出现更早版本的兼容承诺。 |
 | R13 | **数据/词典格式自报家门**：每个方言目录一行 `format.txt`（内容 = 数据格式代；2.0 线写 `2`），引擎在**读任何表之前**校验。判定：存在且等于支持值 ⇒ 加载；缺失 ⇒ 按 v1 遗产纯文本接受（用户自建目录不必改）；大于支持值或非数字 ⇒ 响亮失败（`Code::Load`，消息含目录、发现值与支持上限）；有 `dialect.json`（安装树标志）却缺 `format.txt` ⇒ 也响亮失败。`user_dict.txt` **不加版本头**（格式冻结；库侧刻意容忍，见 `src/dict/DictUtil.cpp`），不兼容变化只能走新 API 或新文件名。未来二进制表**不得复用文本表名**（`*.cpdict` 用不同文件名 ⇒ 纯文本引擎报表缺失而非半读）。格式代唯一权威是引擎侧 `kSupportedDictFormat`。 |
 | R14 | **公开头禁止 `using namespace cpp_pinyin::vN;`**：它把一代名字再导出到包含者 TU，等于根名以第三方头复活且门禁扫不到下游。文档只推荐 TU 局部别名 `namespace cp = cpp_pinyin::vN;`；`using namespace` 仅限 `.cpp`。 |
-| R15 | **托管面也带代令牌**：Python 导入名 `cpp_pinyin{N}`、分发名 `cpp-pinyin{N}`；C# `AssemblyName`/`RootNamespace`/`PackageId` 均带令牌 `CppPinyin{N}`。每代用户可见名都带令牌 ⇒ 两代可共存且不静默串味。现状：Python 分发 `cpp-pinyin2`、导入 `cpp_pinyin2`；C# `AssemblyName`/`RootNamespace` = `CppPinyin2` 均已带；**`PackageId=CppPinyin` 尚未带令牌**（两代若都发同 id，NuGet 会静默合一）。`tools/check_bindings.py` 的 `check_csharp_identity` 已把三个属性冻结为可执行断言（唯一带 `<PackageId>` 的 csproj 必须等于 `CppPinyin` / `CppPinyin2` / `CppPinyin2`），改值必须同批改冻结表并留评审记录。 |
+| R15 | **托管面也带代令牌**：Python 导入名 `cpp_pinyin{N}`、分发名 `cpp-pinyin{N}`；C# `AssemblyName`/`RootNamespace` 为 `CppPinyin{N}`。现状 v2：Python 分发 `cpp-pinyin2`、导入 `cpp_pinyin2`；C# `AssemblyName`/`RootNamespace` = `CppPinyin2`。**`PackageId=CppPinyin` 是刻意冻结的例外**（保留 2.0 前的包 id 以免破坏既有 NuGet 引用，不是待补缺口）；`tools/check_bindings.py` 的 `check_csharp_identity` 冻结三属性（唯一带 `<PackageId>` 的 csproj 必须等于 `CppPinyin` / `CppPinyin2` / `CppPinyin2`），改值须同批更新冻结表并留评审记录。两代若共用同一 PackageId 会被 NuGet 静默合一，**不要同时引用两代**；下一代不要按 `N+1` 猜包 id。 |
 | R16 | **公开的别名/回调类型必须带代身份**：`using X = std::function<…>` 这类 RHS 只含标准库类型的公开名在两代间是同一类型（`is_same_v` 为真），"写错代"不报错。这类别名必须改成版本命名空间内定义的类型（构造成员保留 lambda 可直传）；G3 的逐名字跨代不同类型探针负责量出。 |
 
 **升级一个版本时调用方要做的**：
@@ -194,7 +194,7 @@ C4/N27 同时做了一件**源级破坏**与一件**行为破坏**，都归在"�
 3. `find_package`/`-lcpp-pinyin{N}`/`CPP_PINYIN{N}_*` 宏/词典目录同步换代令牌；
 4. 读 CHANGELOG Breaking 段（R2 只覆盖名字与语义，行为变更以 CHANGELOG 为准）；
 5. **C ABI 消费方必须重编**（R7：所有函数符号、类型、枚举常量、宏带令牌；旧二进制在链接期/加载期失败）；
-6. **Python**：`import cpp_pinyin` → `import cpp_pinyin3`、`pip install cpp-pinyin2` → `cpp-pinyin3`，两个 distribution 可共存但会覆盖同一导入目录里各自的文件；
+6. **Python**：`import cpp_pinyin2` → `import cpp_pinyin3`、`pip install cpp-pinyin2` → `pip install cpp-pinyin3`，两个 distribution 可共存但会覆盖同一导入目录里各自的文件；
 7. **C#**：`CppPinyin2`→`CppPinyin3`，两个同 id 包会被 NuGet 静默合一，**不要**同时引用两代；
 8. 1.x 用户不适用本政策（它用 `Pinyin::`）。
 

@@ -29,7 +29,7 @@ R 系列表里；`K7` 见 `docs/REQUIREMENTS.md`。**这一条不是"以后补"�
 | `S7` | live | `Code` 是失败的唯一值域：`Outcome::error().code` 与 `Segment::failure_kind` 用同一域 | `docs/CONTRACT.md` 第 2 节 |
 | `S8` | live | 结构化读数按需开启（`Syllable` / `includeReading`），默认 OFF | `docs/CONTRACT.md` 第 3 节 |
 | `S9c` | live | 版本化结构体的 padding 陷阱：尾部先由 `reserved_*` 认领，再谈 append | `docs/CONTRACT.md` 第 1 节 + `include/cpp-pinyin2/ext/c_api.h` 的 GROWTH RULE 段 |
-| `C-13` | live | `isPolyphonic` 的语义是"以该字**开头**的词组"，不是"该字有多个读音" | `docs/CONTRACT.md` 第 2 节 |
+| `C-13` | live | `isPolyphonic` 的语义是宽松词首查找闸门（内置短语起点位图 OR 用户短语键起点），不是"该字有多个读音"，也不严格等于"开头有词组"且不做繁简归一 | `include/cpp-pinyin2/core/Engine.h` 的 `isPolyphonic` 注释、`docs/API_en.md` / `docs/API_zh.md` |
 | `D41` | live | 编码边界：UTF-16 是库内部表示，UTF-8 是公共边界；一个翻译单元只说一种编码 | 本文件 §3 的 D41 正文、`src/Utf8Conv.h` |
 | `D42` | live | manylinux 政策线是 wheel 标签所作的承诺，不是所有 Linux wheel 的义务 | 本文件 §3 的 D42 |
 | `D43` | live | 许可证文本有两种合法布局，校验器两者都收 | 本文件 §3 的 D43 |
@@ -128,7 +128,7 @@ R 系列表里；`K7` 见 `docs/REQUIREMENTS.md`。**这一条不是"以后补"�
 | `S7` | 失败只有一个值域（`Outcome::error().code` 与 `Segment::failure_kind` 同域） | `docs/CONTRACT.md` 第 2 节 |
 | `S8` | 结构化读数默认关，`includeReading` 显式开启 | `docs/CONTRACT.md` 第 3 节 |
 | `S9c` | 版本化结构体 append 前，尾部 padding 必须已由 `reserved_*` 认领 | `docs/CONTRACT.md` 第 1 节 + `include/cpp-pinyin2/ext/c_api.h` 的 GROWTH RULE 段 |
-| `C-13` | `isPolyphonic` 问的是"以该字开头有词组吗"，不是"该字有多个读音" | `docs/CONTRACT.md` 第 2 节 |
+| `C-13` | `isPolyphonic` 问的是"该字是否被宽松的词首查找闸门标记"，不是"该字有多个读音"，也不是精确的"开头有词组" | `include/cpp-pinyin2/core/Engine.h` 的 `isPolyphonic` 注释、`docs/API_en.md` / `docs/API_zh.md` |
 | `N3` | 风格共用一个数字域，方言稀疏占用；未声明的风格原样返回 | `docs/CONTRACT.md` 第 5 节 |
 | `N4b` | 句柄开出来就可用，没有 readiness probe | `docs/CONTRACT.md` 第 7 节 |
 | `N29` | 风格表由方言发布，壳不再抄一份编号 | `docs/CONTRACT.md` 第 7 节 |

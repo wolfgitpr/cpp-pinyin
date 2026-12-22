@@ -78,10 +78,11 @@ ones a 1.x user will notice.
   while `style=NORMAL` still answers `zhong guo`; Cantonese answers `nei5 hou2` for `你好`.
   A 1.x caller of the C++ facade sees no change here -- the facades already answered this way
   and the shells disagreed with them; the shells caught up, which changes their visible bytes.
-- **`isPolyphonic` means "starts a phrase", not "has several readings of its own".** A
-  single-reading character that opens a phrase answers `true`. The name invited the other
-  reading, so the meaning is now stated where the function is declared and pinned by the
-  conformance fixture rather than left to the reader.
+- **`isPolyphonic` is the permissive phrase-start lookup gate, not "has several readings of its own".**
+  It reports whether the first character is marked by the built-in phrase map or a user phrase-key start;
+  a single-reading character marked as a start answers `true`, while the predicate is not an exact
+  "opens a phrase" test and does not simplify traditional characters. The meaning is stated where the
+  function is declared and pinned by the conformance fixture and regression tests.
 - **`uAsV` is spelled `vToU` on every surface** -- C++ member, C field (`cppp2_query_opts.v_to_u`),
   conformance key and the Python shell's public keyword (`v_to_u`). The Python keyword is user
   code, so this is a rename that breaks callers rather than a cosmetic one.
