@@ -249,6 +249,57 @@ endif ()
 add_test(NAME CApiSmoke COMMAND CApiSmoke "${CMAKE_BINARY_DIR}/bin/dict")
 set_tests_properties(CApiSmoke PROPERTIES WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 
+# ---- released v2.0.0 C ABI compatibility -------------------------------------------------------
+# C ABI guarantee starts at v2.0.0 (docs/STABILITY.md R9). The frozen header is a verbatim tag
+# snapshot: it compiles the layout probe beside today's header, and an old-header consumer links
+# and runs against today's library. The manifests next to it are read-only baselines; today's
+# expected files may only append entries.
+set(_abi_v2_root ${CMAKE_CURRENT_SOURCE_DIR}/abi/compat/v2_0_0)
+add_executable(AbiV2LayoutOld ${_abi_v2_root}/layout_probe.c)
+target_include_directories(AbiV2LayoutOld PRIVATE ${_abi_v2_root}/include ${CMAKE_SOURCE_DIR}/include)
+add_executable(AbiV2LayoutCurrent ${_abi_v2_root}/layout_probe.c)
+target_include_directories(AbiV2LayoutCurrent PRIVATE ${CMAKE_SOURCE_DIR}/include)
+foreach(_probe AbiV2LayoutOld AbiV2LayoutCurrent)
+    set_target_properties(${_probe} PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON)
+    if (MSVC)
+        target_compile_options(${_probe} PRIVATE /W4)
+    else ()
+        target_compile_options(${_probe} PRIVATE -Wall -Wextra -Wpedantic)
+    endif ()
+endforeach()
+add_executable(AbiV2Consumer ${_abi_v2_root}/consumer.c)
+target_include_directories(AbiV2Consumer PRIVATE ${_abi_v2_root}/include ${CMAKE_SOURCE_DIR}/include)
+target_link_libraries(AbiV2Consumer PRIVATE cpp-pinyin2::cpp-pinyin2 cpp-pinyin2_sanitizers)
+add_dependencies(AbiV2Consumer CopyTestAssets)
+set_target_properties(AbiV2Consumer PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON)
+if (MSVC)
+    target_compile_options(AbiV2Consumer PRIVATE /W4)
+else ()
+    target_compile_options(AbiV2Consumer PRIVATE -Wall -Wextra -Wpedantic -Wshadow -Wcast-qual)
+endif ()
+add_test(NAME AbiV2Compat
+    COMMAND ${CMAKE_COMMAND}
+            "-DOLD_LAYOUT=$<TARGET_FILE:AbiV2LayoutOld>"
+            "-DCURRENT_LAYOUT=$<TARGET_FILE:AbiV2LayoutCurrent>"
+            "-DOLD_SYMBOLS=${_abi_v2_root}/symbols.txt"
+            "-DCURRENT_SYMBOLS=${CMAKE_SOURCE_DIR}/tests/abi/expected_c_api_symbols.txt"
+            "-DOLD_SIGNATURES=${_abi_v2_root}/signatures.txt"
+            "-DCURRENT_SIGNATURES=${CMAKE_SOURCE_DIR}/tests/abi/expected_c_api_signatures.v2.txt"
+            "-DOLD_PUBLIC_HEADERS=${_abi_v2_root}/public_headers.txt"
+            "-DCURRENT_PUBLIC_HEADERS=${CMAKE_SOURCE_DIR}/tests/abi/expected_public_headers.txt"
+            "-DOLD_PUBLIC_MEMBERS=${_abi_v2_root}/public_members.txt"
+            "-DCURRENT_PUBLIC_MEMBERS=${CMAKE_SOURCE_DIR}/tests/abi/expected_public_members.txt"
+            "-DOLD_PUBLIC_NAMES=${_abi_v2_root}/public_names.txt"
+            "-DCURRENT_PUBLIC_NAMES=${CMAKE_SOURCE_DIR}/tests/abi/expected_public_names.v2.txt"
+            "-DOLD_PLUGIN_SURFACE=${_abi_v2_root}/plugin_surface.txt"
+            "-DCURRENT_PLUGIN_SURFACE=${CMAKE_SOURCE_DIR}/tests/abi/expected_plugin_surface.txt"
+            -P ${_abi_v2_root}/check_compat.cmake)
+add_test(NAME AbiV2CompatSelfTest
+    COMMAND ${CMAKE_COMMAND} -DCPP_PINYIN_SELF_TEST=ON -P ${_abi_v2_root}/check_compat.cmake)
+add_test(NAME AbiV2Consumer COMMAND AbiV2Consumer "${CMAKE_BINARY_DIR}/bin/dict")
+set_tests_properties(AbiV2Compat AbiV2CompatSelfTest AbiV2Consumer PROPERTIES LABELS "abi")
+set_tests_properties(AbiV2Consumer PROPERTIES WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+
 # ---- the static archive must be linkable INTO a shared object (2026-10-20 audit, G10) -------------
 # Only the static configuration has anything to prove: a non-PIC archive links into an executable (what
 # the static leg of CI builds) and fails only when a shared object pulls it in. Building this target is

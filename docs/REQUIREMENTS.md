@@ -313,7 +313,7 @@ v2.3 为 624 断言 / 91 用例——v2.4 新增 `test_candidates.cpp` / `test_s
 |---|---|---|
 | FR-4.1 | **跨平台**：x86-64 基线 SSE2；ARM 需回退。若用 SIMD 必须**运行时探测 + 纯标量回退** | `docs/DECISIONS.md`（D14） |
 | FR-4.2 | **不引入外部依赖**（新库/新工具），除非用户明确同意 | 工作区协议 |
-| FR-4.3 | **允许破坏接口**，但新接口必须**长期稳定且包含全部功能**；允许破坏 ABI，但保证源码级迁移路径 | `docs/DECISIONS.md`（D8） |
+| FR-4.3 | **破坏接口只在大版本发生**；2.x 内 C ABI 只追加符号、`*_opts` 只按 `struct_size` 增长、输出结构冻结；C++ 保证源代码兼容与迁移路径，不承诺二进制兼容 | `docs/CONTRACT.md` §1、`docs/DECISIONS.md`（D8） |
 | FR-4.4 | **抛弃全部技术债/架构债**——不留过渡层 | `docs/DECISIONS.md`（D17） |
 | FR-4.5 | 词典路径**只作为构造参数**，类型层面钉死，不依赖全局可变状态 | `docs/DECISIONS.md`（D12） |
 | FR-4.6 | `isHanzi` 范围：`[0x3400,0x4DBF]` + `[0x4E00,0x9FFF]` + `[0xF900,0xFAFF]` | `docs/DECISIONS.md`（D6 原文写作 `[0x3400,0x9FFF]`）。**2026-09-23 落地**：`src/G2pglobal.cpp` 已改为三段式，把 U+4DC0–U+4DFF（易经六十四卦符号，非表意文字）排除在外；旧实现是 `[0x4E00,0x9FA5]`（Unicode 4.0 之前的基本区末尾）。**引擎从不依赖该谓词**：`EngineImpl::splitInput` 原分支 `isHanzi(c) \|\| isDigit(c) \|\| !isSpace(c)` 中后两项对"非空格"恒真，`isHanzi` 从未决定过分支（该死条件已删），所以放宽范围**不改变任何转换输出**——full dump 逐字节相同（`B871E3B7…`）。 |

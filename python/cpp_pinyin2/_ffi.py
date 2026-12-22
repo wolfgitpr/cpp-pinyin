@@ -139,8 +139,8 @@ class Syllable(ctypes.Structure):
     ``initial`` is "" for a zero-initial syllable; ``fin`` is the canonical final. The pair is a
     projection of the table reading, so it does not always rebuild the spelling the table stores --
     ``spelling`` is that spelling, verbatim, and is what ``cppp2_render_syllable`` renders when a
-    caller hands the structure back. No ``struct_size``: the library makes no cross-version
-    compatibility promise at all (rule 6 is deleted), so the layout is free to follow the header.
+    caller hands the structure back. No ``struct_size``: this output struct is frozen for 2.x and
+    never gains, reorders or resizes members.
     """
 
     _fields_ = [
@@ -157,10 +157,9 @@ class Syllable(ctypes.Structure):
 class Segment(ctypes.Structure):
     """``cppp2_segment``: one input span and what the engine read for it.
 
-    The field order is the header's. ``failure_kind`` used to be followed by four bytes of compiler
-    padding on a 64-bit host; that hole is now claimed by ``reserved_0`` (S9c), so a future field can
-    be appended without changing ``sizeof`` -- and an older consumer's array stride keeps working.
-    The order must still stay identical to c_api.h rather than merely "the same fields".
+    The field order is the header's frozen 2.x output layout. ``reserved_0`` claims the hole after
+    ``failure_kind`` that a 64-bit compiler would otherwise leave implicit (S9c); it is never an
+    option and never reused as a field. The order must stay identical to c_api.h.
 
     ``rendered`` is the ONE rendered string of this span (it equals ``text`` when the span
     failed). ``failure_kind`` is a status code -- numerically a ``cpp_pinyin2::v2::Code`` -- and

@@ -19,7 +19,7 @@
 | **sanitizer**（ASan/UBSan） | **本机能**（clang/MSVC 目标一条窄路，见 §1.1：**examples OFF** 的全量 36 条〔**2026-10-06 快照**；当前注册用例数见本文件 §0 末节〕，`-LE slow` **27/28**、`-L slow` **4/4**、ASan/UBSan 报告 **0** 条）；**板上不能**；**CI 的 `linux-sanitizers` job 已随 `test_runner` 运行成功（§0.1，2026-10-23 run 39877724768）** | `option(CPP_PINYIN2_SANITIZE)`（`CMakeLists.txt::option(CPP_PINYIN2_SANITIZE`）+ 能力自检（`CMakeLists.txt::check_cxx_source_compiles`）+ 聚合目标 `cpp-pinyin_sanitizers`（`CMakeLists.txt::add_library(cpp-pinyin2_sanitizers`）；执行者只有 `ci.yml` 的 `linux-sanitizers` job（`.github/workflows/ci.yml::linux-sanitizers`） | ① 新增 C++ 目标忘了链 `cpp-pinyin_dev_flags`（`CMakeLists.txt::cpp-pinyin2_dev_flags`）⇒ 静默失去插桩；② 触发链断了没人知道（`.github/workflows/ci.yml` 的触发段）；③ 把 `-fno-sanitize-recover=all` 去掉 ⇒ UBSan 只打印不判红 |
 | **线程**（同一/不同 `Engine` 并发） | **能**（本机共享构建），**但只覆盖"只读并发"这一半**；写侧重叠**按契约就是数据竞争，无法验也不打算验** | CTest **`ThreadSafety`**（`tests/CMakeLists.txt::add_test(NAME ThreadSafety`，标签 `thread`，实测选中 5 个 case）+ 主套件 `CppPinyinTests`（`tests/CMakeLists.txt::add_test(NAME CppPinyinTests`）里的同批 case，**按符号引用**（本行原先写的行号 2026-10-17 实测已漂）：`tests/cpp/test_bug_regression.cpp` 的 `TEST_CASE("concurrent read-only calls on a shared engine agree with single-threaded results", "[api][thread_safety]")`、`tests/cpp/test_comprehensive.cpp` 的 `TEST_CASE_METHOD(Fixture, "Thread safety smoke test", "[thread][concurrent]")`、`tests/cpp/test_c_api.cpp` 的 `TEST_CASE("C ABI: a shared handle survives concurrent readers", …)`、`tests/cpp/test_engine_dialect.cpp` 的 `TEST_CASE("no shared state between instances, across threads", "[engine][thread]")`。**2026-10-04 前**这些 case 只能靠 Catch2 标签单跑（**无条目、无标签**）——该缺口当日已闭合 | ① 只读路径里开始写共享状态（缓存/惰性索引）；② 契约文本与实现漂移（契约在三处：`Engine.h` 的类注释 **THREADS** 段、`Dialect.h` 的对应说明、`c_api.h` 的线程注记；`Mandarin.h` 已随门面类删除，不再是一处）；③ 无 TSan，**竞争本身不可判** |
 | **多实例**（异方言/异词典/异配置） | **能**，且有正/负对照 | 同上 `CppPinyinTests` 里的 `tests/cpp/test_engine_dialect.cpp` 的 `TEST_CASE("no shared state between instances, across threads", "[engine][thread]")`（线程×多实例）、`TEST_CASE("instances do not share loaded user dictionaries", "[engine][isolation]")`（用户词典不串味）——**按符号引用**（本行原先写的行号 `:412`/`:482` 2026-10-17 实测落在别的用例里）；注册表对 `HostOwnedRegistry` / `HostOwnedRegistryBare`（`tests/CMakeLists.txt::HostOwnedRegistry`）；方言集合门禁 `DialectSetGate`（`tests/CMakeLists.txt::add_test(NAME DialectSetGate`）；字典根是构造参数（`include/cpp-pinyin2/core/Engine.h::dictDir`） | ① 给任何东西加"全局默认词典路径/全局配置"；② 注册表变成**进程级**可变状态（2026-10-05 起不再有单例，见 §3.1）；③ 让"调用方没注册过的 id"也能 resolve —— 由 `HostOwnedRegistryBare` 把守 |
-| **ABI 兼容** | **部分**：六张冻结清单的**源级/符号级**能验；C ABI 2.0 未发布、无跨版本二进制兼容承诺（`c_api.h`） | CTest `ExportGate`（`tests/CMakeLists.txt::add_test(NAME ExportGate`，**仅共享构建**）、`BindingGates`（`tests/CMakeLists.txt::add_test(NAME BindingGates`，需 Python3）、`HeaderSelfCheck`（`tests/CMakeLists.txt::add_test(NAME HeaderSelfCheck`）、`CApiSmoke`（`tests/CMakeLists.txt::add_test(NAME CApiSmoke`）；运行时守卫 `struct_size` + `cppp2_version()`；权威契约 `docs/CONTRACT.md` §1 与 `docs/DECISIONS.md` §2.1 | ① 共享构建里增删 `cppp_*` 或让内部符号泄漏；② **静态构建**下删 C ABI 定义（只剩链期把守）；③ 改冻结清单之一而不同提交；④ 改 `-fvisibility=hidden` / `__declspec` 方案 |
+| **ABI 兼容** | **C ABI 自 v2.0.0 起在 2.x 内保证二进制兼容**：已有符号、签名、输出结构布局与枚举冻结，新增只许追加符号，两个 `*_opts` 只按 `struct_size` 增长。**C++ 仅源代码兼容，不承诺二进制兼容** | CTest `AbiV2Compat`（布局与清单）、`AbiV2Consumer`（用 v2.0.0 原头编译的消费者链接并运行当前库）、`ExportGate`（仅共享构建）、`BindingGates`（需 Python3）、`HeaderSelfCheck`、`CApiSmoke`；权威契约 `docs/CONTRACT.md` §1 与 `docs/DECISIONS.md` §2.1 | ① 改已有 C 符号签名或输出结构字段；② 在 `*_opts` 旧 `sizeof` 内插入字段；③ 共享构建里增删 `cppp2_*` 或让内部符号泄漏；④ **静态构建**下删 C ABI 定义；⑤ 改冻结清单之一而不同提交 |
 
 **一句话总结**：四个面里只有"线程"和"多实例"在本机是**真能验**的（且都藏在同一个 CTest 条目里）；
 ABI 是"部分能验"（差二进制兼容这一维，原因是没有消费者而不是没有装置）；**sanitizer 的装置齐全，且 2026-10-06
@@ -113,7 +113,7 @@ Windows runner 上执行外置消费端可执行文件时**不返回**（三次�
 * 其余工具按文件名登记在这里，便于查找：`audit_doc_anchors.py`（锚点复核）、`check_comment_language.py`
   （注释语言）、`check_format.py`（随包 `format.txt` 与引擎常量）、`check_links.py`（相对链接）、
   `check_public_surface.py`（头/符号/声明三冻结面）、`check_python_shell.py`（Python 壳）。
-* 规范档（`examples OFF`）的**注册用例数：49**，`slow` 标签 4 条 —— 这两项的单一权威是
+* 规范档（`examples OFF`）的**注册用例数：52**，`slow` 标签 4 条 —— 这两项的单一权威是
   `docs/NEW_DIALECT_PLAYBOOK.md` 的配置指纹表（下面的条数说明也只写指针）。
 
 **本节列出的每个门禁都有自检，而且各门禁的条数全部由 `tools/check_doc_claims.py` 每次实跑比对**（2026-10-20 起）：写的数字与实跑读数不等即报 `MISMATCH … self-test`。**本节刻意不写"共几个门禁"** —— 那个数字属于 §5 的测量表；写在这里只会是又一份要手动同步的副本（2026-10-20 修：这句原先写"13 个门禁"，而当时实数是 **19**，恰好是一份没人校验的副本）。
@@ -264,9 +264,9 @@ Windows runner 上执行外置消费端可执行文件时**不返回**（三次�
   + `BUILD_EXAMPLES=ON`（**CI 的 linux 腿用的就是这组**）**50/50**，构建零警告。前一条是 D45 那类
   "Debug 与 Release 不一致"的反向证据，后一条说明本地 GCC 与 CI 的严格告警集合没有分歧。
   **四套配置组合至此全部实测**（第 65–66 轮），读数与 `docs/NEW_DIALECT_PLAYBOOK.md` §7 的指纹表一致：
-  默认 **49** / +examples **50** / 静态 **48** / 静态+examples **49**——最后这套是后补的，
-  它证明「静态少一条」与「examples 多一条」**互不抵消**（48+1=49，而默认 49 的成因不同，
-  指纹也不同：`a131c1e6c36e0485` ≠ `93b0e403a39ffa01`）。
+  默认 **52** / +examples **53** / 静态 **51** / 静态+examples **52**——最后这套是后补的，
+  它证明「静态少一条」与「examples 多一条」**互不抵消**（51+1=52，而默认 52 的成因不同，
+  指纹也不同：`e1c867d7057b764a` ≠ `cece9717ce6f9955`）。  
 - `[事实]` CI 中也**没有**第二条 sanitizer 腿：`mingw`（`ci.yml:157`）、`mingw32`（`:215`）、
   `macos`（`:89`）、`windows`（`:125`）、`linux`（`:22`）五个 job 都不设 `CPP_PINYIN2_SANITIZE`。
 
@@ -486,21 +486,17 @@ Windows runner 上执行外置消费端可执行文件时**不返回**（三次�
 
 ## 4. ABI 兼容（C ABI 冻结面 + C++ 插件面 + 版本 / so-version 策略）
 
-### 4.1 ① 现在能不能验？—— 源级与符号级：能（有边界条件）；二进制兼容：**不可验（没有对象）**
+### 4.1 ① 怎么验？—— v2.0.0 原头对当前库的布局、符号、签名与实际运行
 
-- `[事实]` **本线未发布，因此不存在"老版本"可对打**：`include/cpp-pinyin2/ext/c_api.h` 的 "ABI STABILITY" 段
-  （2026-10-06 重读：这一段已**不再写函数个数**，改为指向冻结清单，避免与清单漂移）
-  > `* ABI STABILITY (revised 2026-10-01 -- read this before shipping a binding): this line has NOT been`
-  > `* released, so there is no compatibility promise to keep yet and everything in this header may still`
-  > `* change. The promise starts with the first release: from then on the functions declared in this`
-  > `* header keep their names, argument types and meaning. The frozen list is`
-  > `* tests/abi/expected_c_api_symbols.txt and the COUNT lives there; no number is repeated here.`
-- `[事实]` 权威成文（唯一权威）：`docs/DECISIONS.md` §2.1:926`
-  `#### 6.8.5.1 版本与兼容契约（**本节是这一段的唯一权威**，2026-10-03 成文）`。
-  三条要点在 `:930-942`，将来要真承诺二进制兼容要"同时做三件"在 `:944-946`。
-- `[未证实]` 该节的"唯一权威"地位只有它自己与旧台账
-  声明；`[推断]` 没有机器门禁在比对"哪些文档复述了版本策略"。`docs/DECISIONS.md` §2.1
-  是**入库且 frozen 清单里没有它**，因此它自己可以被静默改动而不触发任何门禁 —— 这是本文的推断，不是缺陷排期。
+- `[事实]` **C ABI 在 v2.0.0 已发布并作出承诺**：2.x 内已有符号名、签名与语义不变，只能追加；
+  `cppp2_query_opts` / `cppp2_tone_sandhi_opts` 仅按 `struct_size` 规则增长；五个输出结构
+  （`result` / `segment` / `syllable` / `style` / `error`）在 2.x 内绝不加成员。
+- `[事实]` `tests/abi/compat/v2_0_0/` 保存 v2.0.0 原版 `c_api.h` 及符号/签名清单。`AbiV2Compat`
+  分别用旧头和当前头编译布局探针并比较 `sizeof`/`offsetof`/`alignof`/字段类型/枚举值，同时要求
+  旧清单每一行仍存在于当前清单；`AbiV2Consumer` 用旧头编译、链接当前共享库并运行全部 23 个导出。
+- `[事实]` C++ 只承诺源代码兼容；v2.0.0 的公开名与成员清单由 `BindingGates` 与
+  `tools/check_public_surface.py` 把守，跨代二进制兼容不在承诺内。
+- 权威契约：`docs/CONTRACT.md` §1 与 `include/cpp-pinyin2/ext/c_api.h` 的 ABI STABILITY 段。
 
 ### 4.2 ② 靠什么验？—— 三个冻结面 + 各自的装置
 
@@ -573,7 +569,7 @@ Windows runner 上执行外置消费端可执行文件时**不返回**（三次�
 | C ABI 报的版本 | `CPP_PINYIN2_VERSION_STRING="${PROJECT_VERSION}"` → `cppp2_version()` | `CMakeLists.txt:303`；实现 `src/c_api_lifecycle.cpp:73`；兜底 `src/c_api_internal.h:49-50`（三处行号 2026-10-27 重读，原文写的 168-169 / 9 / 32-33 全部已漂） |
 | 包版本兼容等级 | `COMPATIBILITY SameMajorVersion`（**2026-10-06 由 `AnyNewerVersion` 改判**） | `CMakeLists.txt:417-421`（指令在 `:420`） |
 | 该等级的**语义边界** | 表达"同 major 的**包/API** 请求算满足" ≠ 承诺兼容（更非二进制兼容）；它同时**挡住跨 major**：1.x 请求不再被 2.0 满足 | `docs/DECISIONS.md` §2.1:963-973`；**可执行判据** `tests/install/check_install_consumer.cmake:163-182` |
-| so-version（`SOVERSION`） | **`SOVERSION 2`（2026-10-18 决定 D2，仅共享构建）** ⇒ 产物为 `libcpp-pinyin2.so.2` 加无版本符号链接；**仍不承诺二进制兼容**（`SameMajorVersion` 只管包/API 一级）；PE（Windows）产物**没有 soname**，这一格记 "n/a (PE)" | `CMakeLists.txt:282-286`（`SOVERSION` 在 `:285`）；此前"全仓 0 命中"的记录见 `docs/DECISIONS.md` §2.1:793`（D24 已被本决定取代）；门禁 `tests/abi/check_soname.cmake` |
+| so-version（`SOVERSION`） | **`SOVERSION 2`（2026-10-18 决定 D2，仅共享构建）** ⇒ 产物为 `libcpp-pinyin2.so.2` 加无版本符号链接；同一代内 C ABI 保持二进制兼容（`AbiV2Compat`/`AbiV2Consumer`），跨大版本换代；C++ 不承诺二进制兼容；PE（Windows）产物**没有 soname**，这一格记 "n/a (PE)" | `CMakeLists.txt` 的 `SOVERSION`；门禁 `tests/abi/check_soname.cmake`、`AbiV2Compat`、`AbiV2Consumer` |
 | 版本宏（`CPP_PINYIN_VERSION_MAJOR/MINOR/PATCH`、`kVersion`） | **不落地（已结案）**；树里只有构建期宏 `CPP_PINYIN2_VERSION_STRING`，**无版本分解宏** | `docs/DECISIONS.md` §2.1:948-953`；原文计划 `docs/DECISIONS.md`（已被标未采纳） |
 | `D2` / `D3` 的裁定 | **`D2` 已改判（2026-10-06）：`AnyNewerVersion` → `SameMajorVersion`**（用户口径：只要求 API 兼容、不为不存在的消费者做冗余；1.x 请求不得被 2.0 满足）；D3 = **不做版本宏** | `CMakeLists.txt:345-349` + `docs/DECISIONS.md` §2.1:963-973`（入库且自称唯一权威）；旧裁定记录见 l1 接口稳定台账第 209–210 行（**该文件未跟踪**，已被本次改判取代） |〔**2026-10-09 清除**：那份台账文档已删，取回命令见本文开头〕
 
@@ -663,7 +659,7 @@ Windows runner 上执行外置消费端可执行文件时**不返回**（三次�
 | R6 | 版本命名空间**永不内联**（`inline namespace` 会把成员再导出到 `cpp_pinyin`，等价于偷偷造出根名。2026-10-14 实测：两代内联同时可见会报 "call of overloaded … is ambiguous"）。 |
 | R7 | **C ABI 的每一个有链接性的函数符号都带代令牌**（条数以 `tests/abi/expected_c_api_symbols.txt` 为准，2026-10-23 为 23）：`cppp_open` → `cppp2_open`（v3 是 `cppp3_open`）。符号面**仍然只有一处权威**：`tests/abi/expected_c_api_symbols.txt`；改名与清单更新**必须同一提交**（`check_bindings` 会比对，不同批就红）。**C 面上每个名字都带令牌**：函数符号（`cppp_open` → `cppp2_open`，v3 是 `cppp3_open`）、结构体/typedef（`cppp2_engine`、`cppp2_query_opts`、`cppp2_syllable`…）、枚举常量与宏（`CPPP2_OK`、`CPPP2_ERR_*`、`CPPP2_SOURCE_*`、`CPPP2_TONE_KIND_*`）。**没有链接性的类型为什么也要带**：不带时，两代的 `ext/c_api.h` 放进同一 TU 会报 7 个结构体重定义 + 15 个枚举常量冲突（**2026-10-16 实测证伪**：`tools/verify_build_dependent.py --only g3` 报 `NOT VERIFIED`），而本政策承诺「两代的头可同时 include」（见本节共存表）⇒ 那条承诺对 C 面曾经是**假的**，同批已修（`2d33e25`（压缩前提交，克隆内不可达））。改名规则因此收敛成一句：**C 面上凡是能产生名字的东西都带代令牌**。库内部对自己的调用不属于消费面，跟着实现改名即可。**消费者必须知道的三件事**：① **v2 的 C 消费方在 v3 时代必须重编**：符号名变了 ⇒ 旧二进制解析不到新符号 ⇒ **链接期/加载期**失败，而**不是**运行期静默用到另一代（这正是把禁令升级为令牌的目的）；② 两代 C 库现在可以同进程共存且各调各的；③ 托管面的擦除风险仍在，见 R15（两个 Python distribution 可共存并互相覆盖同一导入目录；两个同 id 的 NuGet 包会被静默合一）。 |
 | R8 | C++ 侧无此限制：两代可以同进程共存（命名空间不同、类型不同、库内无全局状态）。 |
-| R9 | **设 `SOVERSION`，取包主版本**（`CMakeLists.txt:282-286`，`SOVERSION` 在 `:285`，仅共享构建）：产物为 `libcpp-pinyin2.so.${PROJECT_VERSION_MAJOR}` 加一条无版本的符号链接。**它只表达"代"，不是 ABI 承诺**——同一代内的 2.x→2.y 仍要求重编（`docs/CONTRACT.md` §1），`SameMajorVersion` 管的是包/API 那一级。soname 必须与头目录/宏前缀/库名/命名空间令牌/C 符号令牌**同批**变化（R4/R5/R7），由 `tools/check_version_tokens.py` 与 `tests/abi/check_soname.cmake` 双向把守；Windows 没有 soname（PE 产物），那一格在 §4.2 的表里写"n/a"而不是留空。 |
+| R9 | **设 `SOVERSION`，取包主版本**（`CMakeLists.txt` 的 `SOVERSION`，仅共享构建）：产物为 `libcpp-pinyin2.so.${PROJECT_VERSION_MAJOR}` 加一条无版本的符号链接。同一代内 **C ABI 保持二进制兼容**（`docs/CONTRACT.md` §1；`AbiV2Compat` + `AbiV2Consumer` 以 v2.0.0 原头验证）；C++ 只承诺源代码兼容，升级 2.x 小版本仍需按新头重编 C++ 消费者。跨大版本由 soname 与代令牌换代；soname 必须与头目录/宏前缀/库名/命名空间令牌/C 符号令牌**同批**变化（R4/R5/R7），由 `tools/check_version_tokens.py` 与 `tests/abi/check_soname.cmake` 双向把守；Windows 没有 soname（PE 产物），那一格在 §4.2 的表里写"n/a"而不是留空。 |
 | R10 | 仓库内部（`src/**` 与公共头内部）不得出现根名写法；版本命名空间内部直接用同命名空间的名字。 |
 | R11 | 仓库内测试与示例一律写全限定名，不得依赖任何便捷别名。 |
 | R12 | 文档、示例与迁移指南只承诺 R2 的窗口，不得出现对更早版本的兼容承诺。 |

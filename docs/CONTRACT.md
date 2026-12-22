@@ -16,15 +16,16 @@ before anyone relies on it.
 
 ## 1. Stability policy
 
-- **The 2.0 C ABI is unreleased and makes no cross-version compatibility promise yet.** The shape and
-  growth rules are those written in `include/cpp-pinyin2/ext/c_api.h`; the six frozen lists below guard
-  the declarations in this tree, not a compatibility promise to an earlier binary.
-- `cppp2_query_opts` and `cppp2_tone_sandhi_opts` are caller-sized with `struct_size`; only fields the
-  declared size covers are read or written. Output structs (`cppp2_result`, `cppp2_segment`,
-  `cppp2_syllable`, `cppp2_style`, `cppp2_error`) carry no `struct_size`, so a consumer must rebuild
-  against the matching header when it upgrades. Their `reserved_*` fields explicitly claim padding for
-  future layout work (S9c) instead of leaving an implicit hole; they are not options and promise no
-  cross-version binary compatibility.
+- **The C ABI has been a released contract since v2.0.0 (`v2.0.0` tag) and only grows inside 2.x.**
+  Existing symbols keep their names, parameter types, return types and meaning; new symbols may be
+  appended. `cppp2_query_opts` and `cppp2_tone_sandhi_opts` are the only structs that may grow, and
+  only through the documented `struct_size` rule: new fields append after the whole old `sizeof`, with
+  `reserved_*` claiming trailing padding first (S9c). Only fields covered by the caller's declared
+  size are read or written.
+- **Output structs never gain a member inside 2.x.** `cppp2_result`, `cppp2_segment`, `cppp2_syllable`,
+  `cppp2_style` and `cppp2_error` carry no `struct_size`; their member order, types, offsets, sizes,
+  alignment and enum values are frozen for 2.x. Their `reserved_*` fields are not options and are never
+  reused as fields inside 2.x. A new output field waits for 3.0 or arrives through a new function.
 - **Source compatibility for C++** is the goal; **binary compatibility for C++ is not promised.**
   The user's ruling is explicit: API compatibility only, no binary compatibility. Rebuild against
   the new headers.
@@ -47,11 +48,14 @@ before anyone relies on it.
 - **Escape hatch:** pin a commit or a tag. That is what is supported for a consumer who cannot
   follow the 2.x line.
 
-*STATUS: live.* The compatibility level is set by the
+*STATUS: live.* The released v2.0.0 header and manifests are frozen under
+`tests/abi/compat/v2_0_0/`; `AbiV2Compat` compares compiled layout, symbols and signatures, and
+`AbiV2Consumer` compiles and runs a v2.0.0-header consumer against the current shared library.
+The package compatibility level is set by the
 `write_basic_package_version_file(... COMPATIBILITY SameMajorVersion)` call (root `CMakeLists.txt`,
 in the install section) and is exercised by the install gate
 (`tests/install/check_install_consumer.cmake`), which configures a 1.x probe and requires it to be
-  refused. The six lists are at the paths above.
+refused. The six lists are at the paths above.
 
 - **Naming:** the library lives in the `cpp_pinyin` namespace, and `cpp_pinyin::v2::Engine` is the
   daily spelling of its entry type. Public headers are included as `<cpp-pinyin2/...>`; each header

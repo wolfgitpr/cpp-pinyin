@@ -52,8 +52,8 @@ namespace CppPinyin2
 
     /// <summary>
     /// <c>cppp2_syllable</c>: a STRUCTURED reading -- data, never a rendering. No <c>struct_size</c>: the
-    /// 2.0 face promises no cross-version compatibility, so the layout just follows the header (rule 6
-    /// is deleted). <c>spelling</c> is the table's own bytes -- the row's identity -- and
+    /// output struct is frozen for 2.x (it never gains, reorders or resizes members), so this layout is
+    /// part of the released C ABI contract. <c>spelling</c> is the table's own bytes -- the row's identity -- and
     /// <c>initial</c>/<c>fin</c> are its projection.
     /// </summary>
     [StructLayout(LayoutKind.Sequential)]

@@ -199,14 +199,14 @@ pinyin-makedict 产出 out/dict/<lang>/  ──►  cpp 侧【只读】指向该
 
 同一份源码在不同配置下注册**不同**的 CTest 条目，所以"多少个用例"必须带配置说。下面是四套配置的当前读数，
 由 `tools/check_doc_claims.py` 的 `measured_fingerprint()` 直接实测（条目名排序后取 `sha256` 前 16 位——
-**计数相同不等于集合相同**，`默认` 与 `+两者` 都是 49 条但指纹不同）。
+**计数相同不等于集合相同**：即使计数相同，条目集合的指纹仍可能不同）。
 
 | 配置 | 注册用例 | `-LE slow` | 条目集合指纹 |
 |---|---|---|---|
-| 默认 | **49** | **45** | `93b0e403a39ffa01` |
-| + `-DCPP_PINYIN2_BUILD_EXAMPLES=ON` | **50** | **46** | `fe3bb3d3b3465f4f` |
-| + `-DBUILD_SHARED_LIBS=OFF` | **48** | **44** | `822eb3cb318453cf` |
-| + 两者同时 | **49** | **45** | `a131c1e6c36e0485` |
+| 默认 | **52** | **48** | `cece9717ce6f9955` |
+| + `-DCPP_PINYIN2_BUILD_EXAMPLES=ON` | **53** | **49** | `ca5a6ae8e8f6db98` |
+| + `-DBUILD_SHARED_LIBS=OFF` | **51** | **47** | `9c58112735833131` |
+| + 两者同时 | **52** | **48** | `e1c867d7057b764a` |
 
 **这四行由谁复核、以及复核它需要什么**（2026-10-27 补，因为这一点此前只写在代码里）：`tools/check_doc_claims.py`
 的 `check_config_fingerprints` 会重算每一行并与表比对，但它读的是**四个固定目录**——`.tmp/mk-default`、
@@ -222,8 +222,8 @@ pinyin-makedict 产出 out/dict/<lang>/  ──►  cpp 侧【只读】指向该
 | + 静态 | `.tmp/mk-static` | 同上，`-DBUILD_SHARED_LIBS=OFF` |
 | + 两者同时 | `.tmp/mk-min` | 两者都开（**名字是历史遗留**："min" 指当年"没有导出面门禁的最小构建"，今天就是"静态 + examples"） |
 
-2026-10-27 实测：四棵树齐备时，**四行的计数与指纹全部与表一致**（`93b0e403a39ffa01` / `fe3bb3d3b3465f4f`
-/ `822eb3cb318453cf` / `a131c1e6c36e0485`），也就是说这张表不是抄的，是可复现的。
+2026-12-23 实测：四棵树齐备时，**四行的计数与指纹全部与表一致**（`cece9717ce6f9955` / `ca5a6ae8e8f6db98`
+/ `9c58112735833131` / `e1c867d7057b764a`），也就是说这张表不是抄的，是可复现的。
 
 文档里单独出现的用例数一律指**默认配置**；`tools/check_doc_claims.py` 以 `.tmp/mk-default` 为规范配置，
 被测配置另由 `--ctest-inventory` 传入，因此同一份文档在四套配置下给出同一结论。
@@ -238,7 +238,7 @@ pinyin-makedict 产出 out/dict/<lang>/  ──►  cpp 侧【只读】指向该
 
 ### 7.1 按标签选跑（实测条目数）
 
-标签清单由注册表自动发现，不是硬编码。默认配置当前的实测分布是：`abi` 7 条、`docs` 11 条、`corpus` 7 条、
+标签清单由注册表自动发现，不是硬编码。默认配置当前的实测分布是：`abi` 10 条、`docs` 11 条、`corpus` 7 条、
 `generation` 5 条、`slow` 4 条、`install` 3 条、`dialect` 2 条、`registry` 2 条、`thread` 2 条、`ac3` 1 条、
 `ac4` 1 条、`doc` 1 条。`slow` 只报告不重跑（清单第 1 步已经跑过全部）。
 

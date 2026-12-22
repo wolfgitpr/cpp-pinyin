@@ -4,10 +4,14 @@
  * opaque paired handle; UTF-8 in and out; every string this library hands out is freed BY THIS LIBRARY -- your own
  * CRT's free() is heap corruption on Windows, not a leak; no exception crosses the boundary; `int32_t`, never C++
  * `bool`; versioned structs carry `struct_size` and grow by APPEND after the WHOLE old `sizeof`; `dict_dir` is always
- * an argument (no implicit path, no global state). ABI: unreleased, so no compatibility promise yet; already frozen is
- * the SYMBOL SET (`tests/abi/expected_c_api_symbols.txt`, gated by `tests/abi/check_exports.cmake`: a function added
- * here is added to that list in the same commit). `cppp2_version()` reports PROJECT_VERSION, NOT an ABI version --
- * compatibility is answered by the symbol list (written contract: doc 6.8.5.1). THREADS: stated once on
+ * an argument (no implicit path, no global state). ABI STABILITY: the C ABI has been a released contract since
+ * v2.0.0. Inside 2.x existing symbols keep their names, signatures and meaning; new symbols may be appended.
+ * Only `cppp2_query_opts` and `cppp2_tone_sandhi_opts` may grow, and only by the `struct_size` rule. Output
+ * structs (`cppp2_result`, `cppp2_segment`, `cppp2_syllable`, `cppp2_style`, `cppp2_error`) never gain,
+ * reorder, resize or remove members in 2.x. Symbols and signatures are frozen in
+ * `tests/abi/expected_c_api_symbols.txt` and `tests/abi/expected_c_api_signatures.v2.txt`; the released
+ * v2.0.0 baseline is verified by `AbiV2Compat` and `AbiV2Consumer` (`tests/abi/compat/v2_0_0/`).
+ * `cppp2_version()` reports PROJECT_VERSION, NOT an ABI version. THREADS: stated once on
  * `cpp_pinyin::v2::Engine` (include/cpp-pinyin2/core/Engine.h) -- after `cppp2_open` any number of threads may call the
  * read functions on one handle, while `cppp2_load_user_dict` / `cppp2_load_traditional_dict` must NOT overlap a read.
  *
@@ -90,8 +94,7 @@ CPP_PINYIN2_EXPORT const char *cppp2_code_text(int32_t code);
  * returning, so nothing needs pre-initialising; passing NULL is allowed when only the status matters. */
 typedef struct cppp2_error {
     int32_t code;
-    int32_t reserved_0; /* S9c: claims the compiler's 4-byte hole (LP64 offsets 4..7) so a future field
-                         * can be appended WITHOUT changing sizeof; see the GROWTH RULE section above. */
+    int32_t reserved_0; /* claims the 4-byte hole after code; never an option and never reused as a field */
     char *detail;
 } cppp2_error;
 
@@ -210,16 +213,9 @@ typedef struct cppp2_query_opts {
     int32_t include_candidates; /* 0/1 -- candidates are built only when asked for (M4) */
     int32_t v_to_u; /* 0/1, honoured only where the dialect supports it */
     int32_t mark_neutral_as_5; /* 0/1, honoured only where the dialect supports it */
-    /* RESERVED: the APPEND POINT (S9c). The switches above and this field are the prefix an older caller
-     * declares -- `struct_size` covering exactly these bytes (32 on LP64, 24 on a 32-bit build) -- so a
-     * field appended HERE lands in bytes that caller never declared. That is what happened:
-     * `include_reading` was appended at this position, and `reserved_1` claims what is left of the
-     * declaration's trailing padding. Nothing after this field is padding any more, and this field
-     * itself is never read, never written, never reused.
-     * (This note has been wrong twice, both times by quoting offsets that were not its own: it first
-     * repeated `reserved_1`'s 36..39, then called 32..39 padding after `include_reading` had taken
-     * 32..35. The layout asserts in `src/c_api_lifecycle.cpp` now pin the adjacency this note describes
-     * on both 32- and 64-bit layouts.) */
+    /* RESERVED (S9c): never read, written or reused. Together with the fields above it completes the
+     * 32-byte (LP64) / 28-byte (32-bit) prefix. `include_reading` follows at offset 32 (LP64) or 28
+     * (32-bit); a later option is appended only after the whole old sizeof, never inside this prefix. */
     int32_t reserved_0;
     /* 0/1 -- the structured reading, the same switch as `EngineConfig::includeReading` (S8). 0 (the DEFAULT,
      * and what a shorter older struct gets) means "do not build the structure": syllables come back NULL
@@ -227,11 +223,9 @@ typedef struct cppp2_query_opts {
      * 1: every non-failed span carries exactly one syllable, a failed span still none. A separate switch
      * from `include_candidates` because the two are independent costs. */
     int32_t include_reading;
-    /* RESERVED: claims the trailing padding of THIS declaration (fields end at 36, `sizeof` is 40, so
-     * 36..39 is padding that a caller's `struct_size = 40` already covers). Claimed NOW, while 2.0.0 is
-     * unreleased and there is therefore nothing to be compatible with: the next option then appends at
-     * 40 instead of being placed inside bytes older callers have already declared -- the S9c replay this
-     * header's own note below warns about. Never read, never written, never reused. */
+    /* RESERVED (S9c): claims the trailing padding (offset 36 on LP64, 32 on 32-bit); never read,
+     * written or reused. A future option appends after sizeof (40 on LP64, 36 on 32-bit), never in
+     * bytes an older caller already declared. */
     int32_t reserved_1;
 } cppp2_query_opts;
 
@@ -301,9 +295,9 @@ enum { CPPP2_SOURCE_DICTIONARY = 0, CPPP2_SOURCE_PHRASE = 1, CPPP2_SOURCE_USER_D
 
 /*
  * A STRUCTURED reading -- data, never a rendering: the parts of ONE syllable, in the dialect's own spelling system (the
- * C face of `cpp_pinyin::v2::Syllable`). NO `struct_size`: the 2.0 face makes NO cross-version compatibility
- * promise at all (no consumers to keep compatible), so a consumer rebuilds against the header version it links.
- * `reserved_0` claims the trailing padding (not an option). `tone` is a dialect-internal tone category, NOT
+ * C face of `cpp_pinyin::v2::Syllable`). NO `struct_size`: this output struct is frozen for all of 2.x and never gains
+ * a member (see ABI STABILITY above). `reserved_0` claims the trailing padding; it is not an option and is never
+ * reused in 2.x. `tone` is a dialect-internal tone category, NOT
  * comparable across dialects (Mandarin 0..5, Cantonese 1..6): never compare, order or average values from two dialects.
  * It comes from the table's own notation, is never parsed back out of a rendered string, and is filled for EVERY style
  * -- including one whose string carries no tone, because a style decides the string, not the data (authority:
@@ -320,8 +314,8 @@ typedef struct cppp2_syllable {
     int32_t tone;
     int32_t tone_kind; /* CPPP2_TONE_KIND_* above */
     int32_t source; /* CPPP2_SOURCE_* above */
-    int32_t reserved_0; /* S9c: claims the trailing hole (LP64 offsets 36..39); no implicit padding is
-                         * left for a future layout to grow into. */
+    int32_t reserved_0; /* S9c: claims the trailing hole (LP64 offsets 36..39); never an option, never
+                         * reused in 2.x. */
 } cppp2_syllable;
 
 /*
@@ -348,7 +342,7 @@ typedef struct cppp2_segment {
     const char *rendered; /* the ONE rendered string of this span; equals `text` when it failed */
     int32_t failure_kind; /* CPPP2_OK, or a CPPP2_ERR_* value: see above */
     int32_t reserved_0; /* S9c: claims the hole between `failure_kind` and this pointer (LP64 offsets
-                         * 20..23); no implicit padding is left for a future layout to grow into. */
+                         * 20..23); never an option, never reused in 2.x. */
     const cppp2_syllable *syllables; /* `syllable_count` entries; NULL when not requested / failed */
     size_t syllable_count;
     size_t candidate_count;
