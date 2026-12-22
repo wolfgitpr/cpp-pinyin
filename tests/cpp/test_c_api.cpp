@@ -1031,6 +1031,17 @@ TEST_CASE("C ABI: render_syllable keeps the style in the library and rejects a s
         CHECK(cppp2_render_syllable(h, &s, &o, &out) == CPPP2_ERR_INVALID_ARG);
         CHECK(out == nullptr);
     }
+    // A non-empty spelling is used verbatim, but it must satisfy the same single-syllable rule.
+    for (const char *spelling : {"ni3 hao3", "ni,hao", "ni:hao", "ni-hao", "ni'hao", "ni/hao", "ni\thao", "ni\nhao"}) {
+        cppp2_syllable s{};
+        s.initial = "n";
+        s.fin = "i";
+        s.spelling = spelling;
+        char *out = reinterpret_cast<char *>(&o);
+        INFO("spelling=" << spelling);
+        CHECK(cppp2_render_syllable(h, &s, &o, &out) == CPPP2_ERR_INVALID_ARG);
+        CHECK(out == nullptr);
+    }
 
     cppp2_destroy(h);
 }

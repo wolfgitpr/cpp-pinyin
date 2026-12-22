@@ -156,7 +156,7 @@ namespace CppPinyin2.Tests
             Assert.True(
                 Marshal.SizeOf<QueryOptions>() >= OffsetOf<QueryOptions>("include_reading") + 4,
                 "sizeof(QueryOptions) does not cover include_reading");
-            Assert.Equal(pointer == 8 ? 40 : 32, Marshal.SizeOf<QueryOptions>());
+            Assert.Equal(pointer == 8 ? 40 : 36, Marshal.SizeOf<QueryOptions>());
 
             // cppp2_syllable: three strings (the identity, then its two projected halves), then the three
             // int32 value domains.
@@ -172,7 +172,7 @@ namespace CppPinyin2.Tests
             Assert.Equal(0, OffsetOf<SegmentRaw>("text"));
             Assert.Equal(pointer, OffsetOf<SegmentRaw>("rendered"));
             Assert.Equal(pointer * 2, OffsetOf<SegmentRaw>("failure_kind"));
-            Assert.Equal(pointer * 3, OffsetOf<SegmentRaw>("syllables"));
+            Assert.Equal(pointer == 8 ? pointer * 3 : pointer * 4, OffsetOf<SegmentRaw>("syllables"));
             Assert.Equal(pointer * 4, OffsetOf<SegmentRaw>("syllable_count"));
             Assert.Equal(pointer * 5, OffsetOf<SegmentRaw>("candidate_count"));
             Assert.Equal(pointer * 6, OffsetOf<SegmentRaw>("candidates"));
@@ -226,7 +226,31 @@ namespace CppPinyin2.Tests
                 // multi-syllable string is refused rather than rendered into something invented.
                 var multi = new Syllable(string.Empty, "zhi4 fa2", 0, 0, 0);
                 Assert.Throws<CppPinyinInvalidArgumentException>(() => engine.RenderSyllable(multi));
+
+                var disguised = new Syllable("n", "i", 3, 0, 0, spelling: "ni3 hao3");
+                Assert.Throws<CppPinyinInvalidArgumentException>(() => engine.RenderSyllable(disguised));
             }
+        }
+
+        [Fact]
+        public void Unpaired_utf16_surrogates_are_refused_before_marshalling()
+        {
+            using var engine = new Engine("mandarin", RepoLayout.DictDirectory);
+            Assert.Throws<ArgumentException>(() => engine.Query("你\ud800"));
+            Assert.Throws<ArgumentException>(() => engine.ToneConvert("ni\udc00"));
+            Assert.Throws<ArgumentException>(() => engine.Readings("\ud800"));
+            Assert.Throws<ArgumentException>(
+                () => engine.RenderSyllable(new Syllable("n", "i", 3, 0, 0, spelling: "ni\ud800")));
+            Assert.Throws<ArgumentException>(() => new Engine("man\ud800", RepoLayout.DictDirectory));
+        }
+
+        [Fact]
+        public void Dict_directory_is_reported_as_the_absolute_path_used_by_native()
+        {
+            string relative = Path.GetRelativePath(Directory.GetCurrentDirectory(), RepoLayout.DictDirectory);
+            using var engine = new Engine("mandarin", relative);
+            Assert.Equal(Path.GetFullPath(relative), engine.DictDirectory);
+            Assert.True(Path.IsPathRooted(engine.DictDirectory));
         }
 
         [Fact]

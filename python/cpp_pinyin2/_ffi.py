@@ -214,11 +214,15 @@ def take_detail(err: "Error", lib: ctypes.CDLL) -> str:
     Safe to call on success (``detail`` is NULL, nothing is freed, "" comes back), so a caller
     does not have to branch before it can clean up.
     """
-    detail = decode(err.detail)
-    if err.detail:
-        lib.cppp2_string_free(err.detail)
+    raw = err.detail
+    if not raw:
+        return ""
+    try:
+        data = ctypes.string_at(raw)
+    finally:
+        lib.cppp2_string_free(raw)
         err.detail = None
-    return detail
+    return data.decode("utf-8", errors="replace")
 
 
 # --- declarations -----------------------------------------------------------

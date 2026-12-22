@@ -70,7 +70,8 @@ int32_t cppp2_render_syllable(const cppp2_engine *engine, const cppp2_syllable *
             return CPPP2_ERR_INVALID_ARG;
         // The single-syllable contract, checked rather than assumed (plan A2): one syllable never
         // carries a separator, so a structure that does is a multi-syllable string in the wrong field.
-        if (hasSeparator(syllable->initial) || hasSeparator(syllable->fin))
+        if (hasSeparator(syllable->initial) || hasSeparator(syllable->fin) ||
+            (syllable->spelling != nullptr && hasSeparator(syllable->spelling)))
             return CPPP2_ERR_INVALID_ARG;
 
         const cpp_pinyin::v2::EngineConfig cfg = config_of(opts);
@@ -295,7 +296,7 @@ namespace
         {
             if (err != nullptr) {
                 err->code = static_cast<int32_t>(error.code);
-                err->detail = dup(error.detail);
+                err->detail = error.detail.empty() ? nullptr : dup(error.detail);
             }
             return static_cast<int32_t>(error.code);
         };

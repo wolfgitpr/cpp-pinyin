@@ -229,6 +229,23 @@ def test_unknown_status_is_not_success():
     assert _ffi.raise_for_status(_ffi.OK, "cppp_test") is None
 
 
+def test_take_detail_frees_before_decoding_and_tolerates_invalid_utf8():
+    freed = []
+
+    class FakeLibrary:
+        @staticmethod
+        def cppp2_string_free(pointer):
+            freed.append(bool(pointer))
+
+    buffer = ctypes.create_string_buffer(b"\xff\xfe")
+    error = _ffi.Error()
+    error.detail = ctypes.cast(buffer, ctypes.POINTER(ctypes.c_char))
+    decoded = _ffi.take_detail(error, FakeLibrary())
+    assert decoded == "\ufffd\ufffd"
+    assert freed == [True]
+    assert not error.detail
+
+
 def test_style_enum_matches_types_h(repo_root: Path):
     types = (repo_root / "include" / "cpp-pinyin2" / "core" / "Types.h").read_text(encoding="utf-8")
     header_pairs = {

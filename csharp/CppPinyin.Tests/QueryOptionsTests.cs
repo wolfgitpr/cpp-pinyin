@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using Xunit;
 
 namespace CppPinyin2.Tests
@@ -11,6 +12,53 @@ namespace CppPinyin2.Tests
     /// </summary>
     public sealed class QueryOptionsTests
     {
+        private static byte[] Bytes<T>(T value)
+            where T : struct
+        {
+            int size = Marshal.SizeOf<T>();
+            IntPtr buffer = Marshal.AllocHGlobal(size);
+            try
+            {
+                Marshal.StructureToPtr(value, buffer, false);
+                byte[] bytes = new byte[size];
+                Marshal.Copy(buffer, bytes, 0, size);
+                return bytes;
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(buffer);
+            }
+        }
+
+        [Fact]
+        public void Direct_options_construction_is_byte_identical_to_native_init()
+        {
+            var nativeDefaults = new QueryOptions();
+            NativeMethods.cppp2_query_opts_init(ref nativeDefaults);
+            QueryOptions directDefaults = Engine.NewOptions(
+                null!, "mandarin", Style.Default, OnError.Default, false, false, false, false);
+            nativeDefaults.style = -1;
+            nativeDefaults.on_error = 0;
+            nativeDefaults.include_candidates = 0;
+            nativeDefaults.v_to_u = 0;
+            nativeDefaults.mark_neutral_as_5 = 0;
+            nativeDefaults.include_reading = 0;
+            Assert.Equal(Bytes(nativeDefaults), Bytes(directDefaults));
+
+            var nativeSet = new QueryOptions();
+            NativeMethods.cppp2_query_opts_init(ref nativeSet);
+            nativeSet.style = -1;
+            nativeSet.on_error = (int)OnError.Drop;
+            nativeSet.include_candidates = 1;
+            nativeSet.v_to_u = 1;
+            nativeSet.mark_neutral_as_5 = 1;
+            nativeSet.include_reading = 1;
+
+            QueryOptions directSet = Engine.NewOptions(
+                null!, "mandarin", Style.Default, OnError.Drop, true, true, true, true);
+            Assert.Equal(Bytes(nativeSet), Bytes(directSet));
+        }
+
         [Fact]
         public void Every_query_option_reaches_the_engine()
         {

@@ -11,6 +11,8 @@ namespace CppPinyin2
     /// </summary>
     internal static class Utf8
     {
+        internal static readonly UTF8Encoding Strict = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+
         /// <summary>
         /// Decode a NUL-terminated UTF-8 string the library handed out.
         /// <para>
@@ -42,7 +44,15 @@ namespace CppPinyin2
         /// <summary>Copies <paramref name="value"/> into unmanaged NUL-terminated UTF-8.</summary>
         internal Utf8String(string value)
         {
-            byte[] bytes = Encoding.UTF8.GetBytes(value);
+            byte[] bytes;
+            try
+            {
+                bytes = Utf8.Strict.GetBytes(value);
+            }
+            catch (EncoderFallbackException ex)
+            {
+                throw new ArgumentException("value contains an unpaired UTF-16 surrogate", nameof(value), ex);
+            }
             _pointer = Marshal.AllocHGlobal(bytes.Length + 1);
             Marshal.Copy(bytes, 0, _pointer, bytes.Length);
             Marshal.WriteByte(_pointer, bytes.Length, 0); // the C ABI takes NUL-terminated strings

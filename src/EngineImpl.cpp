@@ -193,13 +193,27 @@ namespace cpp_pinyin::v2
         }
     }  // namespace
 
-    std::vector<std::u16string> EngineImpl::splitInput(std::string_view utf8) const {
-        const auto u16 = toU16(std::string(utf8));
+    std::vector<std::u16string> EngineImpl::splitInput(std::string_view utf8,
+                                                       std::vector<std::size_t> *tokenByteOffsets) const {
+        std::u16string u16;
+        std::vector<std::size_t> unitOffsets;
+        if (tokenByteOffsets != nullptr) {
+            u16 = decodeUtf8WithOffsets(utf8, unitOffsets);
+            tokenByteOffsets->clear();
+            tokenByteOffsets->reserve(u16.size());
+        } else {
+            u16 = toU16(std::string(utf8));
+        }
         std::vector<std::u16string> res;
         res.reserve(u16.size());
 
         auto start = u16.begin();
         const auto end = u16.end();
+        const auto recordOffset = [&](const std::u16string::const_iterator at)
+        {
+            if (tokenByteOffsets != nullptr)
+                tokenByteOffsets->emplace_back(unitOffsets[static_cast<std::size_t>(at - u16.cbegin())]);
+        };
 
         while (start != end) {
             const auto &currentChar = *start;
@@ -210,6 +224,7 @@ namespace cpp_pinyin::v2
                 // entries and hand a lone surrogate to u16strToUtf8str, which is not
                 // a valid code unit (it used to throw and abort the process).
                 res.emplace_back(start, start + 2);
+                recordOffset(start);
                 std::advance(start, 2);
             } else if (isLetter(currentChar)) {
                 auto letterStart = start;
@@ -217,9 +232,11 @@ namespace cpp_pinyin::v2
                     ++start;
                 }
                 res.emplace_back(letterStart, start);
+                recordOffset(letterStart);
             } else if (isKana(currentChar)) {
                 const int length = start + 1 != end && isSpecialKana(*(start + 1)) ? 2 : 1;
                 res.emplace_back(start, start + length);
+                recordOffset(start);
                 std::advance(start, length);
             } else if (!isSkippableSpace(currentChar)) {
                 // Each remaining visible char (hanzi, digit, punctuation) becomes its own token. The old
@@ -227,6 +244,7 @@ namespace cpp_pinyin::v2
                 // true for any non-space -- so isHanzi now serves the public API only. Note isSkippableSpace,
                 // not isSpace (U+0020 alone): K1 skips all whitespace, else '\t'/U+3000 become failed rows.
                 res.emplace_back(1, currentChar);
+                recordOffset(start);
                 ++start;
             } else {
                 ++start;
@@ -299,7 +317,7 @@ namespace cpp_pinyin::v2
 
     bool EngineImpl::emitPhraseAt(const char16_t *phrase, const size_t phraseLen, const size_t offset,
                                   const QuerySpec &spec, size_t &decided, std::vector<Segment> &out,
-                                  const std::vector<uint32_t> &tokenOf) const {
+                                  const std::vector<uint32_t> &tokenOf, std::vector<uint8_t> *phraseDecided) const {
         const uint64_t key = encodePhrasesKey(phrase, phraseLen);
         const std::vector<std::u16string> *ph = nullptr;
         // The structure of every reading of the bucket the lookup lands in, filled by the same call (S7).
@@ -327,6 +345,8 @@ namespace cpp_pinyin::v2
         for (size_t i = 0; i < subRes.size(); i++) {
             const char16_t lyric = phrase[i];
             auto &row = commitRow(offset + i, decided, out, tokenOf);
+            if (phraseDecided != nullptr)
+                (*phraseDecided)[offset + i] = 1;
             row.rendered = toUtf8(subRes[i]);
             row.candidates = spec.includeCandidates ? defaultReadings(lyric, spec.style, spec.v_to_u, spec.neutralTone5)
                                                     : std::vector<std::string>{};
@@ -349,8 +369,8 @@ namespace cpp_pinyin::v2
     bool EngineImpl::tryPhraseAt(const std::vector<char16_t> &chars, const uint32_t (&firstBits)[kPhraseGateCount],
                                  const uint64_t (&secondBits)[kPhraseGateCount],
                                  const uint8_t (&secondShift)[kPhraseGateCount], const QuerySpec &spec, size_t &decided,
-                                 size_t &cursor, std::vector<Segment> &out,
-                                 const std::vector<uint32_t> &tokenOf) const {
+                                 size_t &cursor, std::vector<Segment> &out, const std::vector<uint32_t> &tokenOf,
+                                 std::vector<uint8_t> *phraseDecided) const {
         const size_t at = cursor;
         // The 12 attempts in the frozen order (length 4 -> 2, then dir(1)..dir(4)): `rel` = phrase start
         // relative to the cursor, `rowMode` 0 = the row `decided` points at, 1 = the row before it
@@ -390,7 +410,7 @@ namespace cpp_pinyin::v2
             assert(a.rowMode != 1 || decided >= 1);
             const size_t offset =
                 a.rowMode == 0 ? decided : (a.rowMode == 1 ? decided - 1 : static_cast<size_t>(start));
-            if (emitPhraseAt(chars.data() + start, a.len, offset, spec, decided, out, tokenOf)) {
+            if (emitPhraseAt(chars.data() + start, a.len, offset, spec, decided, out, tokenOf, phraseDecided)) {
                 cursor = at + a.advance;
                 return true;
             }
@@ -399,11 +419,14 @@ namespace cpp_pinyin::v2
     }
 
     void EngineImpl::queryRawInto(const std::vector<char16_t> &chars, const std::vector<uint32_t> &tokenOf,
-                                  const std::vector<size_t> &hanziByteOffset, std::string_view fullText,
+                                  const std::vector<size_t> *tokenByteOffsets, std::string_view fullText,
                                   const int style, const bool includeCandidates, const bool includeReading,
                                   const bool v_to_u, const bool neutralTone5, std::vector<Segment> &out) const {
         const QuerySpec spec{style, includeCandidates, includeReading, v_to_u, neutralTone5};
         size_t cursor = 0;
+        std::vector<uint8_t> phraseDecided;
+        if (m_disambiguationCallback)
+            phraseDecided.assign(chars.size(), 0);
         // Rows decided so far. Every attempt writes a contiguous run of rows starting at its own base, and
         // the cursor advance always equals that base plus the run length, so this stays equal to the
         // result.size() the two-pass version based its offsets on.
@@ -461,27 +484,6 @@ namespace cpp_pinyin::v2
                 continue;
             }
 
-            // Polyphonic -- try custom disambiguation callback first
-            if (m_disambiguationCallback) {
-                // Encoded here rather than before the branch: it is what the callback is handed, and with
-                // no callback installed it was one wasted conversion per polyphonic character per pass.
-                const std::string charUtf8 = toUtf8(currentChar);
-                const auto &defCandidates = defaultReadings(currentChar, style, v_to_u, neutralTone5);
-                const auto &selected =
-                    m_disambiguationCallback(fullText, hanziByteOffset[cursor], charUtf8, defCandidates);
-                if (!selected.empty()) {
-                    auto &row = commitRow(cursor, decided, out, tokenOf);
-                    row.rendered = selected;
-                    row.candidates = includeCandidates ? defCandidates : std::vector<std::string>{};
-                    row.failure_kind = Code::Ok;
-                    // No structure is attached: the string came from the callback, not from any table, so
-                    // there is no reading to describe. The row keeps the default `Syllable` exactly the way
-                    // a failed row does.
-                    cursor++;
-                    continue;
-                }
-            }
-
             // Batched gates: the 12 attempts only ever start at one of four characters (cursor-3 ..
             // cursor) and only ever test four (first, second) pairs, so the direct index is read once
             // per pair instead of once per attempt, and no key is encoded for an attempt a bit test
@@ -491,7 +493,8 @@ namespace cpp_pinyin::v2
             uint64_t secondBits[kPhraseGateCount] = {~0ull, ~0ull, ~0ull, ~0ull};
             uint8_t secondShift[kPhraseGateCount] = {0, 0, 0, 0};
             prefetchGates(chars, cursor, firstBits, secondBits, secondShift);
-            if (tryPhraseAt(chars, firstBits, secondBits, secondShift, spec, decided, cursor, out, tokenOf))
+            if (tryPhraseAt(chars, firstBits, secondBits, secondShift, spec, decided, cursor, out, tokenOf,
+                            phraseDecided.empty() ? nullptr : &phraseDecided))
                 continue;
 
             // Not found in any phrase -- use default pinyin
@@ -513,27 +516,43 @@ namespace cpp_pinyin::v2
             row.failure_kind = Code::Ok;
             cursor++;
         }
+
+        if (m_disambiguationCallback) {
+            assert(tokenByteOffsets != nullptr);
+            for (size_t i = 0; i < chars.size(); ++i) {
+                if (phraseDecided[i] != 0)
+                    continue;
+                const auto *bucket = wordLookup(chars[i]);
+                if (bucket == nullptr || bucket->size() < 2)
+                    continue;
+                const size_t rowIndex = tokenOf[i];
+                const auto candidates = defaultReadings(chars[i], style, v_to_u, neutralTone5);
+                const std::string selected =
+                    m_disambiguationCallback(fullText, (*tokenByteOffsets)[rowIndex], out[rowIndex].text, candidates);
+                if (selected.empty())
+                    continue;
+                auto &row = out[rowIndex];
+                row.rendered = selected;
+                row.candidates = includeCandidates ? candidates : std::vector<std::string>{};
+                row.reading = Syllable{};
+                row.failure_kind = Code::Ok;
+            }
+        }
     }
 
     std::vector<Segment> EngineImpl::assemble(std::vector<std::u16string> &&tokens, std::string_view fullText,
                                               int style, ErrorHandling onError, bool includeCandidates,
-                                              bool includeReading, bool v_to_u, bool neutralTone5) const {
+                                              bool includeReading, bool v_to_u, bool neutralTone5,
+                                              const std::vector<size_t> *tokenByteOffsets) const {
         std::vector<Segment> result(tokens.size());
         std::vector<char16_t> hansList;
         std::vector<uint32_t> tokenOf;
-        // Where each hanzi starts inside `fullText`, in UTF-8 bytes. Built here because this is
-        // the only place that sees both the token list and the text they were joined into.
-        std::vector<size_t> hanziByteOffset;
         hansList.reserve(tokens.size());
         tokenOf.reserve(tokens.size());
-        hanziByteOffset.reserve(tokens.size());
-        size_t byteOffset = 0;
 
         for (size_t i = 0; i < tokens.size(); ++i) {
             auto &row = result[i];
             row.text = toUtf8(tokens[i]);
-            const size_t tokenOffset = byteOffset;  // this token's start in `fullText`
-            byteOffset += row.text.size();
 
             // A token takes part in phrase matching only when its simplified first
             // character has readings of its own; every other token (punctuation, latin
@@ -542,7 +561,6 @@ namespace cpp_pinyin::v2
             if (isHanzi) {
                 hansList.emplace_back(toSimp(tokens[i][0]));
                 tokenOf.emplace_back(static_cast<uint32_t>(i));
-                hanziByteOffset.emplace_back(tokenOffset);
             } else {
                 row.rendered = row.text;
                 row.candidates.emplace_back(row.text);
@@ -554,7 +572,7 @@ namespace cpp_pinyin::v2
             }
         }
 
-        queryRawInto(hansList, tokenOf, hanziByteOffset, fullText, style, includeCandidates, includeReading, v_to_u,
+        queryRawInto(hansList, tokenOf, tokenByteOffsets, fullText, style, includeCandidates, includeReading, v_to_u,
                      neutralTone5, result);
 
         if (onError == ErrorHandling::Drop) {
@@ -576,8 +594,14 @@ namespace cpp_pinyin::v2
         if (!m_ready)
             return {};
 
-        return assemble(splitInput(text), text, style, onError, includeCandidates, includeReading, v_to_u,
-                        neutralTone5);
+        if (m_disambiguationCallback) {
+            std::vector<size_t> tokenByteOffsets;
+            auto tokens = splitInput(text, &tokenByteOffsets);
+            return assemble(std::move(tokens), text, style, onError, includeCandidates, includeReading, v_to_u,
+                            neutralTone5, &tokenByteOffsets);
+        }
+        return assemble(splitInput(text), text, style, onError, includeCandidates, includeReading, v_to_u, neutralTone5,
+                        nullptr);
     }
 
     std::vector<Segment> EngineImpl::query(const std::vector<std::string> &chars, int style, ErrorHandling onError,
@@ -597,8 +621,19 @@ namespace cpp_pinyin::v2
         for (const auto &c : chars)
             fullText += c;
 
+        std::vector<size_t> tokenByteOffsets;
+        const std::vector<size_t> *offsets = nullptr;
+        if (m_disambiguationCallback) {
+            tokenByteOffsets.reserve(chars.size());
+            size_t rawOffset = 0;
+            for (const auto &c : chars) {
+                tokenByteOffsets.emplace_back(rawOffset);
+                rawOffset += c.size();
+            }
+            offsets = &tokenByteOffsets;
+        }
         return assemble(std::move(u16List), fullText, style, onError, includeCandidates, includeReading, v_to_u,
-                        neutralTone5);
+                        neutralTone5, offsets);
     }
 
     // Single character helpers
@@ -606,9 +641,12 @@ namespace cpp_pinyin::v2
                                                            bool neutralTone5) const {
         if (!m_ready)
             return Error{Code::NotReady, "engine is not ready"};
-        const auto u16 = toU16(std::string(hanzi));
-        if (u16.empty())
-            return std::vector<std::string>{};  // empty input is legal: a value, not an error
+        bool wellFormed = true;
+        const auto u16 = decodeUtf8Checked(hanzi, wellFormed);
+        if (!wellFormed || u16.empty())
+            return std::vector<std::string>{};
+        if (startsWithSurrogatePair(u16))
+            return std::vector<std::string>{toUtf8(u16.substr(0, 2))};
         return defaultReadings(toSimp(u16[0]), style, v_to_u, neutralTone5);
     }
 
@@ -622,6 +660,8 @@ namespace cpp_pinyin::v2
         const auto u16 = toU16(std::string(hanzi));
         if (u16.empty())
             return std::string(hanzi);
+        if (startsWithSurrogatePair(u16))
+            return toUtf8(u16.substr(0, 2));
         return toUtf8(toSimp(u16[0]));
     }
 

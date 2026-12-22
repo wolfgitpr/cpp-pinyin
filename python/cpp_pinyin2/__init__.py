@@ -13,14 +13,16 @@ Invariants kept here (same section):
 * results are copied out before ``cppp2_result_free`` runs, in a ``finally``;
 * U+0000 in text or in a path is refused before crossing the boundary, because the C ABI
   takes NUL-terminated strings and would silently truncate;
-* only default (GIL) CPython builds are supported: a free-threaded build loses the
-  "a CDLL call runs under the GIL" premise that the library's lock-free read path relies on.
+* a per-engine lease counts in-flight native calls: reads/loads may overlap only as the C++
+  contract allows, and ``close()`` waits for them to leave before destroying the handle.
 """
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 import ctypes
 import os
+import threading
 from dataclasses import dataclass, field
 from enum import IntEnum
 from pathlib import Path
@@ -77,7 +79,7 @@ __all__ = [
 MAX_TEXT_BYTES = 16 * 1024 * 1024
 
 #: Longest user-dictionary key the library can index. `encodePhrasesKey` packs 16 bits per
-#: character into a uint64, so a longer key has its leading characters shifted out and loads
+#: UTF-16 code unit into a uint64, so a longer key has its leading units shifted out and loads
 #: under the wrong key without any error.
 MAX_USER_DICT_KEY = 4
 
@@ -267,11 +269,12 @@ def _check_dict_file(path: Path) -> None:
             if separator <= 0:
                 continue
             key = stripped[:separator]
-            if len(key) > MAX_USER_DICT_KEY:
+            units = len(key.encode("utf-16-le")) // 2
+            if units > MAX_USER_DICT_KEY:
                 raise ValueError(
-                    f"{path}:{lineno}: key {key!r} is {len(key)} characters, over "
+                    f"{path}:{lineno}: key {key!r} is {units} UTF-16 code units, over "
                     f"MAX_USER_DICT_KEY ({MAX_USER_DICT_KEY}); the library would truncate it "
-                    f"to the last {MAX_USER_DICT_KEY} characters and index the wrong key"
+                    f"to the last {MAX_USER_DICT_KEY} code units and index the wrong key"
                 )
             entries += 1
     if entries == 0:
@@ -354,7 +357,7 @@ class Engine:
     ``load_traditional_dict`` mutate tables those reads walk: see their docstrings.
     """
 
-    __slots__ = ("_handle", "_dialect_id", "_dict_dir")
+    __slots__ = ("_handle", "_dialect_id", "_dict_dir", "_state", "_active", "_closing")
 
     #: The environment variable a deployment sets to point at its own dictionary root. It is read HERE, in
     #: the shell, and never inside the library: the C++/C surface deliberately has no implicit path
@@ -366,6 +369,10 @@ class Engine:
         dialect_id: str = "mandarin",
         dict_dir: Optional[Union[str, os.PathLike]] = None,
     ) -> None:
+        self._handle: Optional[int] = None
+        self._state = threading.Condition()
+        self._active = 0
+        self._closing = False
         lib = _library()
         # Validate BOTH arguments before touching the filesystem. pathlib swallows the
         # ValueError a NUL byte raises and reports the path as simply not existing, so
@@ -396,7 +403,7 @@ class Engine:
         # On success the contract says detail is NULL and nothing is freed; calling it anyway keeps
         # the ownership rule in one place instead of "free only when the call failed".
         _ffi.take_detail(error, lib)
-        self._handle: Optional[int] = handle
+        self._handle = handle
         self._dialect_id = dialect_id
         self._dict_dir = root
 
@@ -456,19 +463,53 @@ class Engine:
 
     # -- lifecycle ----------------------------------------------------------
 
-    def _require_handle(self) -> int:
-        handle = self._handle
-        if handle is None:
-            raise ValueError("this Engine is closed")
-        return handle
+    def _acquire_handle(self) -> int:
+        with self._state:
+            if self._closing or self._handle is None:
+                raise ValueError("this Engine is closed")
+            self._active += 1
+            return self._handle
+
+    def _ensure_open(self) -> None:
+        with self._state:
+            if self._closing or self._handle is None:
+                raise ValueError("this Engine is closed")
+
+    def _release_handle(self) -> None:
+        with self._state:
+            self._active -= 1
+            if self._active == 0:
+                self._state.notify_all()
+
+    @contextmanager
+    def _borrow_handle(self):
+        handle = self._acquire_handle()
+        try:
+            yield handle
+        finally:
+            self._release_handle()
 
     def close(self) -> None:
-        """Release the native handle. Idempotent: the slot is emptied, so the second call,
-        and every call after it, never reaches ``cppp2_destroy`` a second time."""
-        handle = self._handle
-        if handle is not None:
-            self._handle = None
+        """Release the native handle after in-flight calls finish. Idempotent and safe to race
+        with other ``close()`` calls or with reads on other threads."""
+        with self._state:
+            if self._closing:
+                while self._closing:
+                    self._state.wait()
+                return
+            if self._handle is None:
+                return
+            self._closing = True
+            while self._active:
+                self._state.wait()
+            handle = self._handle
+        try:
             _library().cppp2_destroy(handle)
+        finally:
+            with self._state:
+                self._handle = None
+                self._closing = False
+                self._state.notify_all()
 
     def __enter__(self) -> "Engine":
         return self
@@ -539,13 +580,31 @@ class Engine:
         mark_neutral_as_5: bool = False,
         on_error: Union[OnError, int] = OnError.DEFAULT,
     ) -> List[Segment]:
-        """One conversion, and optionally the Mandarin tone sandhi that has to run on the
-        result while it is still alive (see :meth:`tone_sandhi`). Every parameter keeps the
-        meaning documented on :meth:`query`; `sandhi` is None or (third_tone, bu, yi)."""
+        with self._borrow_handle() as handle:
+            return self._run_query_leased(
+                handle,
+                text,
+                sandhi=sandhi,
+                style=style,
+                include_candidates=include_candidates,
+                include_reading=include_reading,
+                v_to_u=v_to_u,
+                mark_neutral_as_5=mark_neutral_as_5,
+                on_error=on_error,
+            )
+
+    def _run_query_leased(self, handle, text, *, sandhi,
+        style: Union[Style, int] = Style.DEFAULT,
+        include_candidates: bool = False,
+        include_reading: bool = False,
+        v_to_u: bool = False,
+        mark_neutral_as_5: bool = False,
+        on_error: Union[OnError, int] = OnError.DEFAULT,
+    ) -> List[Segment]:
+        """One conversion while the caller holds a native-call lease for ``handle``."""
         lib = _library()
-        handle = self._require_handle()
         raw = _encode_text(text, "text")
-        opts = _checked_opts(self._handle, self._dialect_id,
+        opts = _checked_opts(handle, self._dialect_id,
             style,
             on_error=on_error,
             include_candidates=include_candidates,
@@ -709,7 +768,7 @@ class Engine:
         rebuild one -- passing a reading that came out of :meth:`query` always has the spelling.
         """
         lib = _library()
-        handle = self._require_handle()
+        self._ensure_open()
         if not isinstance(reading, Syllable):
             raise TypeError(f"reading must be a Syllable, not {type(reading).__name__}")
         for value, what in (
@@ -730,36 +789,38 @@ class Engine:
         raw.tone_kind = int(reading.tone_kind)
         raw.source = int(reading.source)
 
-        opts = _checked_opts(self._handle, self._dialect_id, style, v_to_u=v_to_u, mark_neutral_as_5=mark_neutral_as_5)
-        out = ctypes.c_char_p()
-        status = lib.cppp2_render_syllable(
-            handle, ctypes.byref(raw), ctypes.byref(opts), ctypes.byref(out)
-        )
-        _ffi.raise_for_status(status, "cppp2_render_syllable")
-        try:
-            return _ffi.decode(out)
-        finally:
-            lib.cppp2_string_free(out)
+        with self._borrow_handle() as handle:
+            opts = _checked_opts(handle, self._dialect_id, style, v_to_u=v_to_u, mark_neutral_as_5=mark_neutral_as_5)
+            out = ctypes.c_char_p()
+            status = lib.cppp2_render_syllable(
+                handle, ctypes.byref(raw), ctypes.byref(opts), ctypes.byref(out)
+            )
+            _ffi.raise_for_status(status, "cppp2_render_syllable")
+            try:
+                return _ffi.decode(out)
+            finally:
+                lib.cppp2_string_free(out)
 
     def tone_convert(self, reading: str, style: "Style" = None) -> str:
         """``reading`` rendered in ``style`` -- the dialect's own converter, through the C ABI.
 
-        Only the stored form -- letters (including ``v``/``ü``) plus at most one trailing tone digit, or
-        letters alone -- is accepted; marked or malformed spellings raise ``ValueError``. A target style the
+        Only the stored form -- letters (including ``v``/``ü``) plus exactly one trailing tone digit -- is
+        accepted; marked or malformed spellings raise ``ValueError``. A target style the
         dialect does not declare comes back unchanged, which is the library's contract for this entry rather
         than an error. No v-to-u and no neutral-5: this converts styles, not the reading's identity.
         """
         lib = _library()
-        handle = self._require_handle()
+        self._ensure_open()
         raw = _encode_text(reading, "reading")
-        out = ctypes.c_char_p()
-        status = lib.cppp2_tone_convert(handle, raw, int(style if style is not None else Style.DEFAULT),
-                                        ctypes.byref(out))
-        _ffi.raise_for_status(status, "cppp2_tone_convert")
-        try:
-            return _ffi.decode(out)
-        finally:
-            lib.cppp2_string_free(out)
+        with self._borrow_handle() as handle:
+            out = ctypes.c_char_p()
+            status = lib.cppp2_tone_convert(handle, raw, int(style if style is not None else Style.DEFAULT),
+                                            ctypes.byref(out))
+            _ffi.raise_for_status(status, "cppp2_tone_convert")
+            try:
+                return _ffi.decode(out)
+            finally:
+                lib.cppp2_string_free(out)
     def readings(
         self,
         hanzi: str,
@@ -786,39 +847,41 @@ class Engine:
         sentence-level call.
         """
         lib = _library()
-        handle = self._require_handle()
+        self._ensure_open()
         raw = _encode_text(hanzi, "hanzi")
-        opts = _checked_opts(
-            self._handle,
-            self._dialect_id,
-            style,
-            v_to_u=v_to_u,
-            mark_neutral_as_5=mark_neutral_as_5,
-        )
+        with self._borrow_handle() as handle:
+            opts = _checked_opts(
+                handle,
+                self._dialect_id,
+                style,
+                v_to_u=v_to_u,
+                mark_neutral_as_5=mark_neutral_as_5,
+            )
 
-        out_list = ctypes.POINTER(ctypes.c_char_p)()
-        out_count = ctypes.c_size_t()
-        status = lib.cppp2_readings(
-            handle, raw, ctypes.byref(opts), ctypes.byref(out_list), ctypes.byref(out_count)
-        )
-        _ffi.raise_for_status(status, "cppp2_readings")
-        try:
-            return [_ffi.decode(out_list[i]) for i in range(int(out_count.value))]
-        finally:
-            lib.cppp2_string_list_free(out_list, out_count)
+            out_list = ctypes.POINTER(ctypes.c_char_p)()
+            out_count = ctypes.c_size_t()
+            status = lib.cppp2_readings(
+                handle, raw, ctypes.byref(opts), ctypes.byref(out_list), ctypes.byref(out_count)
+            )
+            _ffi.raise_for_status(status, "cppp2_readings")
+            try:
+                return [_ffi.decode(out_list[i]) for i in range(int(out_count.value))]
+            finally:
+                lib.cppp2_string_list_free(out_list, out_count)
 
     def to_simplified(self, text: str) -> str:
         """Traditional to simplified, for the FIRST character of ``text``."""
         lib = _library()
-        handle = self._require_handle()
+        self._ensure_open()
         raw = _encode_text(text, "text")
-        out = ctypes.c_char_p()
-        status = lib.cppp2_to_simplified(handle, raw, ctypes.byref(out))
-        _ffi.raise_for_status(status, "cppp2_to_simplified")
-        try:
-            return _ffi.decode(out)
-        finally:
-            lib.cppp2_string_free(out)
+        with self._borrow_handle() as handle:
+            out = ctypes.c_char_p()
+            status = lib.cppp2_to_simplified(handle, raw, ctypes.byref(out))
+            _ffi.raise_for_status(status, "cppp2_to_simplified")
+            try:
+                return _ffi.decode(out)
+            finally:
+                lib.cppp2_string_free(out)
 
     def is_polyphonic(self, hanzi: str) -> bool:
         """True when the FIRST character of ``hanzi`` starts a phrase in this dialect's corpus.
@@ -827,12 +890,13 @@ class Engine:
         answers True. The authority is the ``Engine::isPolyphonic`` comment in the C++ header.
         """
         lib = _library()
-        handle = self._require_handle()
+        self._ensure_open()
         raw = _encode_text(hanzi, "hanzi")
-        out = ctypes.c_int32()
-        status = lib.cppp2_is_polyphonic(handle, raw, ctypes.byref(out))
-        _ffi.raise_for_status(status, "cppp2_is_polyphonic")
-        return bool(out.value)
+        with self._borrow_handle() as handle:
+            out = ctypes.c_int32()
+            status = lib.cppp2_is_polyphonic(handle, raw, ctypes.byref(out))
+            _ffi.raise_for_status(status, "cppp2_is_polyphonic")
+            return bool(out.value)
 
     # -- dictionaries -------------------------------------------------------
 
@@ -864,14 +928,15 @@ class Engine:
 
     def _load_dict(self, entry_point: str, path: Union[str, os.PathLike], clear: bool) -> None:
         lib = _library()
-        handle = self._require_handle()
+        self._ensure_open()
         target = Path(os.fspath(path))
         if not target.is_file():
             raise CppPinyinError(f"dictionary file does not exist: {target}")
         _check_dict_file(target)
         call = getattr(lib, entry_point)
-        status = call(handle, _encode_path(target, "path"), 1 if clear else 0)
-        _ffi.raise_for_status(status, entry_point, str(target))
+        with self._borrow_handle() as handle:
+            status = call(handle, _encode_path(target, "path"), 1 if clear else 0)
+            _ffi.raise_for_status(status, entry_point, str(target))
 
 
 def dialect_ids() -> List[str]:

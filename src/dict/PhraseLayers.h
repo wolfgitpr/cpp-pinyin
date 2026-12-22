@@ -70,14 +70,11 @@ namespace cpp_pinyin::v2
         bool rebuildPhrases(PhraseLayers &phrases, const std::filesystem::path &dictDir,
                             const std::function<char16_t(char16_t)> &toSimp);
 
-        /// Merges one user dictionary file (or clears the user layer first, when `clear` is true) into
-        /// `phrases.user`, and turns on the user half of the window gate.
-        ///
-        /// `normalizeReading` and `error` are the engine's: the reading normalizer is dialect-specific
-        /// (a hardcoded Mandarin one used to mangle Cantonese user dictionaries), and the error slot is
-        /// the engine's lastError(). Returns false only when the file itself could not be loaded.
-        bool loadUserDictLayer(PhraseLayers &phrases, const std::filesystem::path &path, bool clear,
-                               const std::function<std::u16string(const std::u16string &)> &normalizeReading,
-                               std::string &error);
+        /// Parses one user dictionary into `user` without touching the live phrase layers. The caller
+        /// supplies an empty map for a replacing load or a copy for a merging load, and commits it only
+        /// after the rebuild succeeds. `normalizeReading` is dialect-specific.
+        bool loadUserDictLayer(std::unordered_map<uint64_t, std::vector<std::u16string>> &user,
+                               const std::filesystem::path &path,
+                               const std::function<std::u16string(const std::u16string &)> &normalizeReading);
     }  // namespace detail
 }  // namespace cpp_pinyin::v2

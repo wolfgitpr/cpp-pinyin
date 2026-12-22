@@ -15,27 +15,10 @@ namespace cpp_pinyin::v2
     namespace detail
     {
 
-        bool loadUserDictLayer(PhraseLayers &phrases, const std::filesystem::path &path, bool clear,
-                               const std::function<std::u16string(const std::u16string &)> &normalizeReading,
-                               std::string &error) {
-            if (clear) {
-                // Only the USER layer is discarded. The built-in entries come back from
-                // phrases_dict.txt in rebuildPhrases(), so clearing here can no longer drop
-                // all 6026 built-in entries (defect C-21).
-                phrases.user.clear();
-                phrases.userStart.reset();
-            }
-
-            // The same loader that fills the map also records which characters begin a key,
-            // so the window gate can never disagree with the map contents. Readings are normalized
-            // by THIS dialect's hook (Mandarin: tone3 -> tone-marked; Cantonese: identity) -- a
-            // hardcoded Mandarin normalizer used to mangle Cantonese user dictionaries.
-            const bool ok = loadAdditionalDict(path, phrases.user, normalizeReading, ':', " ", &phrases.userStart);
-            // The index rebuild is triggered by the engine-side shell (see PhraseLayers.h): the index
-            // self-check calls findPhrase(), which is the query hot path and must stay in the engine.
-            if (!ok && (clear || error.empty()))
-                error = "failed to load user dict: " + path.string();
-            return ok;
+        bool loadUserDictLayer(std::unordered_map<uint64_t, std::vector<std::u16string>> &user,
+                               const std::filesystem::path &path,
+                               const std::function<std::u16string(const std::u16string &)> &normalizeReading) {
+            return loadAdditionalDict(path, user, normalizeReading, ':', " ");
         }
         bool rebuildPhrases(PhraseLayers &phrases, const std::filesystem::path &dictDir,
                             const std::function<char16_t(char16_t)> &toSimp) {
@@ -61,8 +44,14 @@ namespace cpp_pinyin::v2
             std::unordered_map<uint64_t, std::vector<std::u16string>> aliasMap;
             // Window-gate bits are applied only after the rebuild succeeded, so a failed load leaves
             // the previous gate exactly as it was.
+            decltype(phrases.userStart) rebuiltUserStart;
             std::vector<uint16_t> gateChars;
             if (!phrases.user.empty()) {
+                for (const auto &kv : phrases.user) {
+                    const size_t len = phraseKeyLength(kv.first);
+                    if (len != 0)
+                        rebuiltUserStart.set(static_cast<uint16_t>(kv.first >> (16 * (len - 1))));
+                }
                 // Collisions are real, not theoretical: trans_word.txt has 180 groups where several
                 // distinct traditional characters simplify to the SAME character (別/彆 -> 别,
                 // 併/並/竝 -> 并, 發/髮 -> 发 ...), so two user keys can collapse onto one alias key and
@@ -127,7 +116,8 @@ namespace cpp_pinyin::v2
             phrases.merged = std::move(rebuilt);
             phrases.builtinStart = std::move(rebuiltStart);
             for (const uint16_t ch : gateChars)
-                phrases.userStart.set(ch);
+                rebuiltUserStart.set(ch);
+            phrases.userStart = std::move(rebuiltUserStart);
             // Index rebuild deliberately not done here -- the engine shell calls it after this returns.
             return true;
         }

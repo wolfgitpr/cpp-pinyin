@@ -13,6 +13,7 @@
 // Also pins the moved-from contract, which used to be a null dereference.
 
 #include <catch2/catch_test_macros.hpp>
+#include <cpp-pinyin2/dialects/ManTone.h>
 
 #include <filesystem>
 #include <fstream>
@@ -117,6 +118,24 @@ TEST_CASE_METHOD(UserDictFixture, "Mandarin user dict still converts tone3 to to
     CHECK(tone(man, u8"仄声") == u8"zè shēng");
 }
 
+TEST_CASE_METHOD(UserDictFixture, "Mandarin user dict accepts toneless neutral readings",
+                 "[userdict][mandarin][neutral]") {
+    CHECK(cpp_pinyin::v2::ManTone::normalizeReading(u"de") == u"de");
+    CHECK(cpp_pinyin::v2::ManTone::normalizeReading(u"zhi") == u"zhi");
+    CHECK(cpp_pinyin::v2::ManTone::normalizeReading(u"hm") == u"hm");
+    CHECK(cpp_pinyin::v2::ManTone::normalizeReading(u"de5") == u"de");
+    CHECK(cpp_pinyin::v2::ManTone::normalizeReading(u"de0") == u"de");
+
+    writeScratch(u8"好的:hao3 de\n");
+    REQUIRE(man.loadUserDict(scratch));
+    CHECK(tone3(man, u8"好的") == "hao3 de");
+
+    cpp_pinyin::v2::EngineConfig cfg;
+    cfg.style = cpp_pinyin::v2::MandarinStyle::TONE3;
+    cfg.markNeutralAs5 = true;
+    CHECK(man.query(u8"好的", cfg).value().join() == "hao3 de5");
+}
+
 TEST_CASE_METHOD(UserDictFixture, "a user dict may spell ü in a TONE3 reading", "[userdict][umlaut]") {
     // pypinyin's TONE3 convention spells the umlaut as ü -- `lazy_pinyin('女', style=Style.TONE3)` is
     // ['nü3'] -- while this engine spells it v internally, and the two spellings have to mean the same
@@ -174,6 +193,152 @@ TEST_CASE_METHOD(UserDictFixture, "missing user dict reports failure and keeps p
     CHECK(loaded.error().code == cpp_pinyin::v2::Code::Load);
     CHECK_FALSE(loaded.error().detail.empty());
     CHECK(tone3(man, u8"银行") == "yin2 hang2");  // still usable
+}
+
+TEST_CASE_METHOD(UserDictFixture, "failed user-dict reload keeps the previous layer and reports the current path",
+                 "[userdict][atomic]") {
+    writeScratch(u8"一旦:yi2 dan4\n");
+    REQUIRE(man.loadUserDict(scratch, /*clear=*/true));
+    CHECK(tone3(man, u8"一旦") == "yi2 dan4");
+
+    const auto temp = std::filesystem::temp_directory_path();
+    const auto missingA = temp / "cpp-pinyin2-missing-user-a.txt";
+    const auto missingB = temp / "cpp-pinyin2-missing-user-b.txt";
+    std::error_code ec;
+    std::filesystem::remove(missingA, ec);
+    std::filesystem::remove(missingB, ec);
+
+    const auto first = man.loadUserDict(missingA, /*clear=*/true);
+    REQUIRE_FALSE(first.has_value());
+    CHECK(first.error().detail.find("missing-user-a") != std::string::npos);
+    CHECK(tone3(man, u8"一旦") == "yi2 dan4");
+
+    const auto second = man.loadUserDict(missingB, /*clear=*/true);
+    REQUIRE_FALSE(second.has_value());
+    CHECK(second.error().detail.find("missing-user-b") != std::string::npos);
+    CHECK(tone3(man, u8"一旦") == "yi2 dan4");
+
+    const auto third = man.loadUserDict(missingA, /*clear=*/false);
+    REQUIRE_FALSE(third.has_value());
+    CHECK(third.error().detail.find("missing-user-a") != std::string::npos);
+    CHECK(tone3(man, u8"一旦") == "yi2 dan4");
+
+    const auto directory = man.loadUserDict(temp, /*clear=*/true);
+    REQUIRE_FALSE(directory.has_value());
+    CHECK(directory.error().detail.find(temp.string()) != std::string::npos);
+    CHECK(tone3(man, u8"一旦") == "yi2 dan4");
+}
+
+TEST_CASE("traditional reload keeps mappings and phrase gates consistent across failures and alias changes",
+          "[userdict][traditional][atomic]") {
+    namespace fs = std::filesystem;
+    const fs::path scratch = fs::temp_directory_path() / "cpp-pinyin2-traditional-atomic";
+    std::error_code ec;
+    fs::remove_all(scratch, ec);
+    fs::create_directories(scratch, ec);
+    REQUIRE(fs::exists(scratch));
+    fs::copy(fs::current_path() / "dict" / "mandarin", scratch / "mandarin", fs::copy_options::recursive, ec);
+    REQUIRE_FALSE(ec);
+
+    const cpp_pinyin::v2::Registry registry;
+    cpp_pinyin::v2::Engine engine = cpp_pinyin::v2::Engine::open(registry, scratch, "mandarin").value();
+
+    const auto write = [&](const char *name, const char *lines)
+    {
+        const fs::path p = scratch / name;
+        std::ofstream out(p, std::ios::binary | std::ios::trunc);
+        REQUIRE(out.is_open());
+        out << lines;
+        return p;
+    };
+    const fs::path user = write("user.txt", u8"甲丙:jia3 bing3\n");
+    const fs::path table1 = write("table1.txt", u8"甲:壬\n");
+    const fs::path table2 = write("table2.txt", u8"甲:癸\n");
+
+    REQUIRE(engine.loadTraditionalDict(table1, /*clear=*/true));
+    REQUIRE(engine.loadUserDict(user, /*clear=*/true));
+    CHECK(engine.isPolyphonic(u8"甲"));
+    CHECK(engine.isPolyphonic(u8"壬"));
+    CHECK_FALSE(engine.isPolyphonic(u8"癸"));
+    CHECK(engine.toSimplified(u8"甲").value() == u8"壬");
+
+    const auto missing = scratch / "missing-traditional.txt";
+    const auto failed = engine.loadTraditionalDict(missing, /*clear=*/true);
+    REQUIRE_FALSE(failed.has_value());
+    CHECK(failed.error().detail.find("missing-traditional") != std::string::npos);
+    CHECK(engine.toSimplified(u8"甲").value() == u8"壬");
+    CHECK(engine.isPolyphonic(u8"壬"));
+
+    REQUIRE(engine.loadTraditionalDict(table2, /*clear=*/true));
+    CHECK(engine.toSimplified(u8"甲").value() == u8"癸");
+    CHECK(engine.isPolyphonic(u8"甲"));
+    CHECK_FALSE(engine.isPolyphonic(u8"壬"));
+    CHECK(engine.isPolyphonic(u8"癸"));
+
+    const fs::path table3 = write("table3.txt", u8"甲:子\n");
+    fs::remove(scratch / "mandarin" / "phrases_dict.txt", ec);
+    REQUIRE_FALSE(ec);
+    const auto rebuildFailed = engine.loadTraditionalDict(table3, /*clear=*/true);
+    REQUIRE_FALSE(rebuildFailed.has_value());
+    CHECK(engine.toSimplified(u8"甲").value() == u8"癸");
+    CHECK(engine.isPolyphonic(u8"癸"));
+
+    fs::remove_all(scratch, ec);
+}
+
+TEST_CASE("core word table rejects empty readings and index overflow", "[userdict][core][validation]") {
+    namespace fs = std::filesystem;
+    const fs::path scratch = fs::temp_directory_path() / "cpp-pinyin2-word-table-validation";
+    std::error_code ec;
+    fs::remove_all(scratch, ec);
+    fs::create_directories(scratch, ec);
+    fs::copy(fs::current_path() / "dict" / "mandarin", scratch / "mandarin", fs::copy_options::recursive, ec);
+    REQUIRE_FALSE(ec);
+    const cpp_pinyin::v2::Registry registry;
+    const fs::path wordPath = scratch / "mandarin" / "word.txt";
+
+    {
+        std::ofstream out(wordPath, std::ios::binary | std::ios::trunc);
+        REQUIRE(out.is_open());
+        out << u8"你:ni3\n甲:\n";
+    }
+    const auto emptyReading = cpp_pinyin::v2::Engine::open(registry, scratch, "mandarin");
+    REQUIRE_FALSE(emptyReading.has_value());
+    CHECK(emptyReading.error().code == cpp_pinyin::v2::Code::Load);
+
+    {
+        std::ofstream out(wordPath, std::ios::binary | std::ios::trunc);
+        REQUIRE(out.is_open());
+        out << u8"你:ni3\n甲:,\n";
+    }
+    const auto emptyList = cpp_pinyin::v2::Engine::open(registry, scratch, "mandarin");
+    REQUIRE_FALSE(emptyList.has_value());
+    CHECK(emptyList.error().code == cpp_pinyin::v2::Code::Load);
+
+    {
+        std::ofstream out(wordPath, std::ios::binary | std::ios::trunc);
+        REQUIRE(out.is_open());
+        for (int i = 0; i < 65535; ++i)
+            out << u8"你:ni3\n";
+    }
+    const auto atLimit = cpp_pinyin::v2::Engine::open(registry, scratch, "mandarin");
+    REQUIRE(atLimit.has_value());
+    cpp_pinyin::v2::EngineConfig cfg;
+    cfg.style = cpp_pinyin::v2::MandarinStyle::TONE3;
+    CHECK(atLimit.value().query(u8"你", cfg).value().join() == "ni3");
+
+    {
+        std::ofstream out(wordPath, std::ios::binary | std::ios::trunc);
+        REQUIRE(out.is_open());
+        out << u8"你:ni3\n";
+        for (int i = 0; i < 65535; ++i)
+            out << u8"你:ni3\n";
+    }
+    const auto overLimit = cpp_pinyin::v2::Engine::open(registry, scratch, "mandarin");
+    REQUIRE_FALSE(overLimit.has_value());
+    CHECK(overLimit.error().code == cpp_pinyin::v2::Code::Load);
+
+    fs::remove_all(scratch, ec);
 }
 
 TEST_CASE_METHOD(UserDictFixture, "traditional-keyed user entry matches its simplified input", "[userdict][c04]") {

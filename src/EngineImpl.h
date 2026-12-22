@@ -255,17 +255,16 @@ namespace cpp_pinyin::v2
         /// pass, ~6 points of it the duplicated encoding).
         std::vector<Segment> assemble(std::vector<std::u16string> &&tokens, std::string_view fullText, int style,
                                       ErrorHandling onError, bool includeCandidates, bool includeReading, bool v_to_u,
-                                      bool neutralTone5) const;
+                                      bool neutralTone5, const std::vector<std::size_t> *tokenByteOffsets) const;
 
         /// The sliding-window algorithm, writing rows instead of building a vector.
         /// `chars` are the simplified hanzi that take part in matching; tokenOf[k] names the
         /// output row of hanzi k. Rows are decided strictly in order, so the internal
         /// `decided` counter stays equal to the result.size() the two-pass version read.
-        /// `hanziByteOffset[k]` is where hanzi k starts inside `fullText`, in UTF-8 BYTES.
-        /// The disambiguation callback is handed that number, not k, so that the two
-        /// parameters it reads together (`text` and `position`) are in one coordinate system.
+        /// `tokenByteOffsets[i]` is where token i starts inside the caller's original `fullText`, in UTF-8 bytes.
+        /// It is present whenever the disambiguation callback is installed.
         void queryRawInto(const std::vector<char16_t> &chars, const std::vector<uint32_t> &tokenOf,
-                          const std::vector<size_t> &hanziByteOffset, std::string_view fullText, int style,
+                          const std::vector<size_t> *tokenByteOffsets, std::string_view fullText, int style,
                           bool includeCandidates, bool includeReading, bool v_to_u, bool neutralTone5,
                           std::vector<Segment> &out) const;
 
@@ -305,7 +304,8 @@ namespace cpp_pinyin::v2
         /// knows which attempt matched, and its `advance` belongs to that attempt.
         [[nodiscard]] bool emitPhraseAt(const char16_t *phrase, size_t phraseLen, size_t offset, const QuerySpec &spec,
                                         size_t &decided, std::vector<Segment> &out,
-                                        const std::vector<uint32_t> &tokenOf) const;
+                                        const std::vector<uint32_t> &tokenOf,
+                                        std::vector<uint8_t> *phraseDecided) const;
 
         /// The 12 attempts in the frozen order (length 4 -> 2, then dir(1)..dir(4)). Returns true and
         /// advances `cursor` on a hit.
@@ -314,8 +314,10 @@ namespace cpp_pinyin::v2
                                        const uint64_t (&secondBits)[kPhraseGateCount],
                                        const uint8_t (&secondShift)[kPhraseGateCount], const QuerySpec &spec,
                                        size_t &decided, size_t &cursor, std::vector<Segment> &out,
-                                       const std::vector<uint32_t> &tokenOf) const;
+                                       const std::vector<uint32_t> &tokenOf, std::vector<uint8_t> *phraseDecided) const;
 
-        std::vector<std::u16string> splitInput(std::string_view utf8) const;
+        /// When `tokenByteOffsets` is non-null, receives each token's starting byte offset in the original UTF-8.
+        std::vector<std::u16string> splitInput(std::string_view utf8,
+                                               std::vector<std::size_t> *tokenByteOffsets = nullptr) const;
     };
 }  // namespace cpp_pinyin::v2

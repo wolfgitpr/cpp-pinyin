@@ -8,6 +8,7 @@
 #include <fstream>
 #include <functional>
 #include <iterator>
+#include <limits>
 #include <memory>
 #include <sstream>
 #include <string>
@@ -28,8 +29,14 @@ namespace cpp_pinyin::v2
     // "could not load" with the file named in the engine's error text.
     static std::unique_ptr<std::istream> openFile(const std::filesystem::path &dict_dir) {
         std::error_code ec;
-        if (std::filesystem::exists(dict_dir, ec))
+        if (std::filesystem::exists(dict_dir, ec)) {
+            if (!std::filesystem::is_regular_file(dict_dir, ec)) {
+                auto failed = std::make_unique<std::ifstream>();
+                failed->setstate(std::ios::failbit);
+                return failed;
+            }
             return std::make_unique<std::ifstream>(dict_dir);
+        }
         const detail::EmbeddedTable embedded = detail::findEmbeddedTable(dict_dir);
         if (embedded.data != nullptr)
             return std::make_unique<std::istringstream>(std::string(embedded.data, embedded.size));
@@ -52,7 +59,7 @@ namespace cpp_pinyin::v2
 
         key = line.substr(start, sepPos - start);
         value = line.substr(sepPos + 1, end - sepPos - 1);
-        return !key.empty();
+        return !key.empty() && !value.empty();
     }
 
     // There used to be a `processFile<>` template here (the key/value double-handler version).
@@ -142,18 +149,27 @@ namespace cpp_pinyin::v2
             values.reserve(20000);
         }
 
-        return processFileGeneric(*file, sep1,
-                                  [&index, &values, &sep2](const std::string &key, const std::string &value)
-                                  {
-                                      const char16_t k = toU16(key)[0];
-                                      std::vector<std::u16string> u16list;
-                                      for (const auto &str : split(value, sep2)) {
-                                          if (!str.empty())
-                                              u16list.emplace_back(toU16(str));
-                                      }
-                                      values.emplace_back(std::move(u16list));
-                                      index[static_cast<uint16_t>(k)] = static_cast<uint16_t>(values.size() - 1);
-                                  });
+        bool invalid = false;
+        const bool parsed =
+            processFileGeneric(*file, sep1,
+                               [&index, &values, &sep2, &invalid](const std::string &key, const std::string &value)
+                               {
+                                   if (invalid)
+                                       return;
+                                   const char16_t k = toU16(key)[0];
+                                   std::vector<std::u16string> u16list;
+                                   for (const auto &str : split(value, sep2)) {
+                                       if (!str.empty())
+                                           u16list.emplace_back(toU16(str));
+                                   }
+                                   if (u16list.empty() || values.size() > std::numeric_limits<uint16_t>::max()) {
+                                       invalid = true;
+                                       return;
+                                   }
+                                   values.emplace_back(std::move(u16list));
+                                   index[static_cast<uint16_t>(k)] = static_cast<uint16_t>(values.size() - 1);
+                               });
+        return parsed && !invalid;
     }
 
     // --- uint64_t-keyed loaders (for phrase dicts with 2-4 char keys) ---
@@ -186,6 +202,10 @@ namespace cpp_pinyin::v2
                     if (!str.empty())
                         u8strlist.emplace_back(toU16(str));
                 }
+                if (u8strlist.empty()) {
+                    skippedNonBlank++;
+                    continue;
+                }
                 resultMap[encodePhrasesKey(u16key)] = std::move(u8strlist);
                 parsed++;
             } else if (line.find_first_not_of(" \t\r\n") != std::string::npos) {
@@ -210,13 +230,15 @@ namespace cpp_pinyin::v2
         while (std::getline(*file, line)) {
             if (splitLine(line, sep1, key, value)) {
                 const auto u16key = toU16(key);
-                if (phraseStartOut && !u16key.empty())
-                    phraseStartOut->set(static_cast<uint16_t>(u16key[0]));
                 std::vector<std::u16string> u8strlist;
                 for (const auto &str : split(value, sep2)) {
                     if (!str.empty())
                         u8strlist.emplace_back(normalizeReading(toU16(str)));
                 }
+                if (u8strlist.empty())
+                    continue;
+                if (phraseStartOut && !u16key.empty())
+                    phraseStartOut->set(static_cast<uint16_t>(u16key[0]));
                 resultMap[encodePhrasesKey(u16key)] = std::move(u8strlist);
             }
         }

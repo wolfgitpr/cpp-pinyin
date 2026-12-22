@@ -177,6 +177,11 @@ def test_render_syllable_refuses_a_multi_syllable_structure(mandarin):
     with pytest.raises(InvalidArgumentError):
         mandarin.render_syllable(multi)
 
+    # A valid pair of halves does not make a multi-syllable spelling legitimate.
+    disguised = Syllable(initial="n", fin="i", tone=3, tone_kind=1, source=0, spelling="ni3 hao3")
+    with pytest.raises(InvalidArgumentError):
+        mandarin.render_syllable(disguised)
+
 
 def test_a_reading_the_projection_cannot_rebuild_still_renders(mandarin):
     """The identity field (``spelling``), seen from the shell.
@@ -307,6 +312,55 @@ def test_concurrent_reads_match_the_single_thread_baseline(mandarin):
         thread.join()
     assert len(runs) == 4
     assert all(run == baseline for run in runs)
+
+
+def test_close_waits_for_in_flight_calls_and_rejects_new_ones(mandarin):
+    """A borrowed handle keeps close() from destroying native state under an active call."""
+    closer_finished = threading.Event()
+
+    def close_in_background():
+        mandarin.close()
+        closer_finished.set()
+
+    with mandarin._borrow_handle():
+        closer = threading.Thread(target=close_in_background)
+        closer.start()
+        assert not closer_finished.wait(0.05), "close() returned while a native-call lease was active"
+        with pytest.raises(ValueError, match="closed"):
+            mandarin.query("你好")
+    closer.join(timeout=5)
+    assert not closer.is_alive()
+    assert closer_finished.is_set()
+    with pytest.raises(ValueError, match="closed"):
+        mandarin.readings("你")
+
+
+def test_close_racing_queries_only_raises_the_closed_error():
+    for _ in range(20):
+        engine = Engine("mandarin")
+        barrier = threading.Barrier(3)
+        failures = []
+
+        def reader():
+            barrier.wait()
+            for _ in range(5):
+                try:
+                    assert to_text(engine.query("你好", style=Style.TONE3)) == "ni3 hao3"
+                except ValueError as exc:
+                    if "closed" not in str(exc):
+                        failures.append(repr(exc))
+                except Exception as exc:  # noqa: BLE001 - the test records any unexpected native failure
+                    failures.append(repr(exc))
+
+        threads = [threading.Thread(target=reader) for _ in range(2)]
+        for thread in threads:
+            thread.start()
+        barrier.wait()
+        engine.close()
+        for thread in threads:
+            thread.join(timeout=5)
+            assert not thread.is_alive()
+        assert failures == []
 
 
 @pytest.mark.parametrize("bad", ["a\x00b", "\x00"])
@@ -474,6 +528,13 @@ def test_user_dict_key_longer_than_four_is_refused(mandarin, tmp_path):
     bad.write_text("一二三四五:yi1 er4 san1 si4 wu3\n", encoding="utf-8")
     with pytest.raises(ValueError, match="MAX_USER_DICT_KEY"):
         mandarin.load_user_dict(bad)
+
+    # The library packs UTF-16 code units, not Unicode code points: three astral characters are
+    # three Python characters but six code units, which would be truncated by a 64-bit key.
+    astral = tmp_path / "astralkey.txt"
+    astral.write_text("\U00020000\U00020001\U00020002:yi1 er4 san1\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="UTF-16 code units"):
+        mandarin.load_user_dict(astral)
 
 
 def test_user_dict_that_does_not_exist_is_refused(mandarin, tmp_path):

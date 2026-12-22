@@ -185,7 +185,7 @@ namespace cpp_pinyin::v2
 
     const Dialect &Engine::dialect() const {
         static const Dialect kEmpty;
-        return impl_ ? impl_->dialect : kEmpty;
+        return usable() ? impl_->dialect : kEmpty;
     }
 
     Outcome<Result> Engine::query(std::string_view text, const EngineConfig &cfg) const {
@@ -214,7 +214,7 @@ namespace cpp_pinyin::v2
         // two-character element would be treated as one syllable -- silently. Refusing here keeps the
         // mistake at the boundary, where the caller can still see which element it was.
         for (std::size_t i = 0; i < chars.size(); ++i) {
-            if (toU16(chars[i]).size() != 1)
+            if (!isSingleCodePoint(toU16(chars[i])))
                 return Error{Code::InvalidArgument,
                              "query(vector<string>): element " + std::to_string(i) + " is not exactly one character"};
         }

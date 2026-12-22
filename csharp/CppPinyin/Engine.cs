@@ -51,9 +51,9 @@ namespace CppPinyin2
         public Engine(string dialectId, string? dictDirectory = null)
         {
             RequireText(dialectId, nameof(dialectId));
-            _dictDirectory = dictDirectory ?? DefaultDictDirectory();
-            string absolute = Path.GetFullPath(_dictDirectory);
+            string absolute = Path.GetFullPath(dictDirectory ?? DefaultDictDirectory());
             RequireText(absolute, nameof(dictDirectory));
+            _dictDirectory = absolute;
 
             var error = new ErrorRaw();
             IntPtr raw;
@@ -214,39 +214,31 @@ namespace CppPinyin2
             EngineHandle handle = RequireHandle();
 
             QueryOptions options = NewOptions(handle, _dialectId, style, onError, includeCandidates, vToU, markNeutralAs5, includeReading);
-            IntPtr raw;
-            using (var native = new Utf8String(text))
-            {
-                Status.ThrowIfFailed(
-                    NativeMethods.cppp2_query(handle, native.Pointer, ref options, out raw), "cppp2_query", text);
-
-            if (sandhi is not null)
-            {
-                // struct_size first, before the call: the library reads it to learn what this caller owns.
-                var sandhiOptions = new NativeMethods.ToneSandhiOptsRaw
-                {
-                    struct_size = (UIntPtr)Marshal.SizeOf<NativeMethods.ToneSandhiOptsRaw>(),
-                    third_tone = sandhi.Value.ThirdTone ? 1 : 0,
-                    bu = sandhi.Value.Bu ? 1 : 0,
-                    yi = sandhi.Value.Yi ? 1 : 0,
-                };
-                // On the LIVE result, before the copy-out below and before the finally frees it.
-                int sandhiStatus = NativeMethods.cppp2_apply_tone_sandhi(handle, raw, ref sandhiOptions, out _);
-                if (sandhiStatus != 0)
-                {
-                    // Free BEFORE throwing. `raw` is a live result the caller owns, and the try/finally
-                    // below only covers the copy-out path -- so a refused pass used to leak the whole
-                    // result. `cppp2_apply_tone_sandhi` refuses outright on a dialect with no sandhi
-                    // pass (Cantonese, CPPP2_ERR_INVALID_ARG), which makes this the COMMON path, not a
-                    // corner (F21; the Python shell had the same shape and was fixed in 44aef8f).
-                    NativeMethods.cppp2_result_free(raw);
-                    Status.ThrowIfFailed(sandhiStatus, "cppp2_apply_tone_sandhi", string.Empty);
-                }
-            }
-            }
-
+            IntPtr raw = IntPtr.Zero;
             try
             {
+                using (var native = new Utf8String(text))
+                {
+                    Status.ThrowIfFailed(
+                        NativeMethods.cppp2_query(handle, native.Pointer, ref options, out raw), "cppp2_query", text);
+                }
+
+                if (sandhi is not null)
+                {
+                    // struct_size first, before the call: the library reads it to learn what this caller owns.
+                    var sandhiOptions = new NativeMethods.ToneSandhiOptsRaw
+                    {
+                        struct_size = (UIntPtr)Marshal.SizeOf<NativeMethods.ToneSandhiOptsRaw>(),
+                        third_tone = sandhi.Value.ThirdTone ? 1 : 0,
+                        bu = sandhi.Value.Bu ? 1 : 0,
+                        yi = sandhi.Value.Yi ? 1 : 0,
+                    };
+                    Status.ThrowIfFailed(
+                        NativeMethods.cppp2_apply_tone_sandhi(handle, raw, ref sandhiOptions, out _),
+                        "cppp2_apply_tone_sandhi",
+                        string.Empty);
+                }
+
                 var result = Marshal.PtrToStructure<ResultRaw>(raw);
                 int count = checked((int)result.count.ToUInt64());
                 var spans = new List<Segment>(count);
@@ -305,7 +297,10 @@ namespace CppPinyin2
             }
             finally
             {
-                NativeMethods.cppp2_result_free(raw);
+                if (raw != IntPtr.Zero)
+                {
+                    NativeMethods.cppp2_result_free(raw);
+                }
             }
         }
 
@@ -476,8 +471,8 @@ namespace CppPinyin2
 
         /// <summary>
         /// <paramref name="reading"/> in <paramref name="style"/> -- the C face of the dialect's own converter.
-        /// Only the stored form -- letters (including v/ü) plus at most one trailing tone digit, or letters
-        /// alone -- is accepted; marked or malformed spellings are refused. A target style the dialect does
+        /// Only the stored form -- letters (including v/ü) plus exactly one trailing tone digit -- is
+        /// accepted; marked or malformed spellings are refused. A target style the dialect does
         /// not declare comes back unchanged, which is the library's contract for this entry, not an error.
         /// </summary>
         /// <remarks>
@@ -667,7 +662,7 @@ namespace CppPinyin2
             }
         }
 
-        private static QueryOptions NewOptions(
+        internal static QueryOptions NewOptions(
             EngineHandle handle,
             string dialectId,
             Style style,
@@ -761,9 +756,16 @@ namespace CppPinyin2
                 throw new ArgumentException(what + " contains U+0000", what);
             }
 
-            if (System.Text.Encoding.UTF8.GetByteCount(value) > MaxTextBytes)
+            try
             {
-                throw new ArgumentException(what + " is over MaxTextBytes (" + MaxTextBytes + ")", what);
+                if (Utf8.Strict.GetByteCount(value) > MaxTextBytes)
+                {
+                    throw new ArgumentException(what + " is over MaxTextBytes (" + MaxTextBytes + ")", what);
+                }
+            }
+            catch (System.Text.EncoderFallbackException ex)
+            {
+                throw new ArgumentException(what + " contains an unpaired UTF-16 surrogate", what, ex);
             }
 
             return value;
