@@ -8,9 +8,6 @@
 #include <stddef.h>
 #include <stdio.h>
 
-#if defined(_MSC_VER) && !defined(__clang__)
-#define TYPE_TAG(x) "type-not-probed-by-msvc-c"
-#else
 #define TYPE_TAG(x)                                                                                                    \
     _Generic((x),                                                                                                      \
         int32_t: "int32_t",                                                                                            \
@@ -25,7 +22,6 @@
         cppp2_style *: "cppp2_style*",                                                                                 \
         cppp2_segment *: "cppp2_segment*",                                                                             \
         default: "UNEXPECTED_TYPE")
-#endif
 
 #if defined(_MSC_VER)
 #define ABI_ALIGNOF(T) __alignof(T)

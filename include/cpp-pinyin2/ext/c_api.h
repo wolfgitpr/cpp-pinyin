@@ -207,9 +207,11 @@ typedef struct cppp2_tone_sandhi_opts {
 
 /* Post-processes a live result from cppp2_query in place, rewriting only each changed span's rendered string;
  * structured tone/spelling are left as query produced them. Rules live in core/ToneSandhi.h. Returns a status;
- * the number of rows changed goes to *out_changed (NULL allowed, reset to 0 on entry). Refuses a NULL or foreign
- * result and a malformed count/segments pair with CPPP2_ERR_INVALID_ARG. A dialect without a sandhi pass
- * (Cantonese) returns CPPP2_ERR_INVALID_ARG and changes nothing; an unusable engine returns NOT_READY. */
+ * the number of rows changed goes to *out_changed (NULL allowed, reset to 0 on entry). NULL, or count != 0 with
+ * NULL segments, returns CPPP2_ERR_INVALID_ARG. A zero-row {0, NULL} result is a successful no-op. The caller
+ * must pass a result produced by cppp2_query on the same engine; caller-built non-empty results are unsupported.
+ * A dialect without a sandhi pass (Cantonese) returns CPPP2_ERR_INVALID_ARG and changes nothing; an unusable
+ * engine returns NOT_READY. */
 CPP_PINYIN2_EXPORT int32_t cppp2_apply_tone_sandhi(const cppp2_engine *engine, cppp2_result *result,
                                                    const cppp2_tone_sandhi_opts *opts, size_t *out_changed);
 

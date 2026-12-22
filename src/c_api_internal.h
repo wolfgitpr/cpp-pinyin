@@ -94,6 +94,8 @@ namespace cppp_detail
             case '\t':
             case '\r':
             case '\n':
+            case '\v':
+            case '\f':
             case ',':
             case ':':
             case '-':

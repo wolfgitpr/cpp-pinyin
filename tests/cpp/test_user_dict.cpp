@@ -341,6 +341,31 @@ TEST_CASE("core word table rejects empty readings and index overflow", "[userdic
     fs::remove_all(scratch, ec);
 }
 
+TEST_CASE("phrases_map accepts an empty marker value and still sets the gate", "[userdict][core][validation]") {
+    namespace fs = std::filesystem;
+    const fs::path scratch = fs::temp_directory_path() / "cpp-pinyin2-phrases-map-marker";
+    std::error_code ec;
+    fs::remove_all(scratch, ec);
+    fs::create_directories(scratch, ec);
+    fs::copy(fs::current_path() / "dict" / "mandarin", scratch / "mandarin", fs::copy_options::recursive, ec);
+    REQUIRE_FALSE(ec);
+
+    {
+        // phrases_map is a presence bitmap: the value after ':' is ignored, so the documented `字:` form
+        // (empty value) must load. The stricter value check belongs to tables that consume readings.
+        std::ofstream out(scratch / "mandarin" / "phrases_map.txt", std::ios::binary | std::ios::trunc);
+        REQUIRE(out.is_open());
+        out << u8"下:\n";
+    }
+    const cpp_pinyin::v2::Registry registry;
+    const auto engine = cpp_pinyin::v2::Engine::open(registry, scratch, "mandarin");
+    REQUIRE(engine.has_value());
+    CHECK(engine.value().isPolyphonic(u8"下"));
+    CHECK_FALSE(engine.value().isPolyphonic(u8"你"));
+
+    fs::remove_all(scratch, ec);
+}
+
 TEST_CASE_METHOD(UserDictFixture, "traditional-keyed user entry matches its simplified input", "[userdict][c04]") {
     // C-04/D8: the hot path matches phrases on SIMPLIFIED characters (assemble() hands toSimp()'d
     // characters to queryRawInto), so a key written with characters this dialect maps used to be

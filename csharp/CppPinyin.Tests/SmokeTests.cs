@@ -173,9 +173,9 @@ namespace CppPinyin2.Tests
             Assert.Equal(pointer, OffsetOf<SegmentRaw>("rendered"));
             Assert.Equal(pointer * 2, OffsetOf<SegmentRaw>("failure_kind"));
             Assert.Equal(pointer == 8 ? pointer * 3 : pointer * 4, OffsetOf<SegmentRaw>("syllables"));
-            Assert.Equal(pointer * 4, OffsetOf<SegmentRaw>("syllable_count"));
-            Assert.Equal(pointer * 5, OffsetOf<SegmentRaw>("candidate_count"));
-            Assert.Equal(pointer * 6, OffsetOf<SegmentRaw>("candidates"));
+            Assert.Equal(pointer == 8 ? pointer * 4 : pointer * 5, OffsetOf<SegmentRaw>("syllable_count"));
+            Assert.Equal(pointer == 8 ? pointer * 5 : pointer * 6, OffsetOf<SegmentRaw>("candidate_count"));
+            Assert.Equal(pointer == 8 ? pointer * 6 : pointer * 7, OffsetOf<SegmentRaw>("candidates"));
 
             // cppp2_result: the count, then the segments array.
             Assert.Equal(0, OffsetOf<ResultRaw>("count"));
@@ -183,7 +183,7 @@ namespace CppPinyin2.Tests
 
             // cppp2_error: the code the caller branches on, then the message the caller frees.
             Assert.Equal(0, OffsetOf<ErrorRaw>("code"));
-            Assert.Equal(pointer, OffsetOf<ErrorRaw>("detail"));
+            Assert.Equal(2 * sizeof(int), OffsetOf<ErrorRaw>("detail"));
         }
 
         [Fact]

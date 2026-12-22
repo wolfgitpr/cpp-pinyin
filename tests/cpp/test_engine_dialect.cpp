@@ -256,7 +256,7 @@ TEST_CASE("Engine reports an unknown dialect instead of falling back", "[engine]
     const auto loaded = engine.loadUserDict(root / "mandarin" / "user_dict.txt");
     CHECK_FALSE(loaded.has_value());
     CHECK(loaded.error().code == cpp_pinyin::v2::Code::NotReady);
-    // The sibling entry point has the same guard (src/Engine.cpp:259) and had no moved-from case:
+    // The sibling entry point (Engine::loadTraditionalDict) has the same guard and had no moved-from case:
     // every other accessor above was covered, which made this the one hole left in the matrix.
     const auto traditional = engine.loadTraditionalDict(root / "mandarin" / "trans_word.txt");
     CHECK_FALSE(traditional.has_value());
@@ -809,4 +809,31 @@ TEST_CASE("isPolyphonic counts a phrase start from the user layer too", "[engine
     CHECK(engine.isPolyphonic("\u4e00\u65e6") == engine.isPolyphonic("\u4e00"));
     std::error_code ec;
     fs::remove(scratch, ec);
+}
+
+TEST_CASE("isPolyphonic is the permissive phrase-start gate, not an exact phrase query", "[engine][n15]") {
+    const fs::path root = fs::current_path() / "dict";
+    const cpp_pinyin::v2::Registry registry;
+    const cpp_pinyin::v2::Engine engine = cpp_pinyin::v2::Engine::open(registry, root, "mandarin").value();
+
+    // 行 is marked as a phrase start; 银 opens 银行 in phrases_dict but is not in phrases_map, so the
+    // lookup gate says false even though the four-direction window still resolves 银行 (at cursor 行).
+    CHECK(engine.isPolyphonic(u8"行"));
+    CHECK_FALSE(engine.isPolyphonic(u8"银"));
+    // The predicate tests the character as given: traditional 發 is not simplified to 发 here, while
+    // query() normalizes characters before matching.
+    CHECK(engine.isPolyphonic(u8"发"));
+    CHECK_FALSE(engine.isPolyphonic(u8"發"));
+
+    cpp_pinyin::v2::EngineConfig cfg;
+    cfg.style = cpp_pinyin::v2::MandarinStyle::TONE3;
+    const auto simplifiedPhrase = engine.query(u8"银行", cfg).value();
+    REQUIRE(simplifiedPhrase.size() == 2);
+    CHECK(simplifiedPhrase[0].rendered == "yin2");
+    CHECK(simplifiedPhrase[1].rendered == "hang2");
+    const auto traditionalPhrase = engine.query(u8"銀行", cfg).value();
+    REQUIRE(traditionalPhrase.size() == 2);
+    CHECK(traditionalPhrase[0].rendered == "yin2");
+    CHECK(traditionalPhrase[1].rendered == "hang2");
+    CHECK(engine.query(u8"發", cfg).value()[0].rendered == "fa1");
 }

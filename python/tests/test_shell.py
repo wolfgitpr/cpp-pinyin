@@ -335,6 +335,56 @@ def test_close_waits_for_in_flight_calls_and_rejects_new_ones(mandarin):
         mandarin.readings("你")
 
 
+def test_close_from_the_leasing_thread_is_refused_without_waiting():
+    engine = Engine("mandarin")
+    with engine._borrow_handle():
+        with pytest.raises(RuntimeError, match="active native call"):
+            engine.close()
+    engine.close()
+    with pytest.raises(ValueError, match="closed"):
+        engine.query("你")
+
+
+def test_reentrant_close_from_option_conversion_does_not_deadlock():
+    from cpp_pinyin2 import Syllable
+
+    reading = Syllable(initial="n", fin="i", tone=3, tone_kind=1, source=0)
+    operations = [
+        ("query", lambda e, style: e.query("你好", style=style)),
+        ("tone_sandhi", lambda e, style: e.tone_sandhi("你好", style=style)),
+        ("readings", lambda e, style: e.readings("你", style=style)),
+        ("render_syllable", lambda e, style: e.render_syllable(reading, style=style)),
+        ("tone_convert", lambda e, style: e.tone_convert("ni3", style=style)),
+    ]
+    for name, call in operations:
+        engine = Engine("mandarin")
+
+        class ClosingStyle(int):
+            def __init__(self, value):
+                self._value = value
+
+            def __int__(self):
+                engine.close()
+                return self._value
+
+        errors = []
+
+        def invoke(call=call, engine=engine, style=ClosingStyle(0)):
+            try:
+                call(engine, style)
+            except Exception as exc:  # noqa: BLE001 - the test records the exact exception
+                errors.append(exc)
+
+        worker = threading.Thread(target=invoke, daemon=True)
+        worker.start()
+        worker.join(timeout=2)
+        assert not worker.is_alive(), f"{name}: close() during option conversion deadlocked"
+        assert len(errors) == 1, f"{name}: expected one closed-engine error, got {errors!r}"
+        assert isinstance(errors[0], ValueError) and "closed" in str(errors[0]), f"{name}: {errors[0]!r}"
+        with pytest.raises(ValueError, match="closed"):
+            engine.query("你")
+
+
 def test_close_racing_queries_only_raises_the_closed_error():
     for _ in range(20):
         engine = Engine("mandarin")

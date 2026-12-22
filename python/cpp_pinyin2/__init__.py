@@ -311,8 +311,18 @@ def _make_opts(
     return opts
 
 
-def _checked_opts(handle, dialect_id, style, **kw):
-    """``_make_opts``, after refusing a style this dialect does not declare (N20=A).
+def _prepare_opts(style, **kw):
+    """Evaluate caller-supplied option objects and build the C struct outside any handle lease.
+
+    ``int(style)`` and the other conversions may run arbitrary Python code; doing that while holding
+    a native-call lease would let a re-entrant ``close()`` deadlock against its own thread.
+    """
+    value = int(style)
+    return value, _make_opts(value, **kw)
+
+
+def _validate_style(handle, dialect_id, value):
+    """Refuse a style this dialect does not declare (N20=A).
 
     The library's pass-through is a deliberate contract: a style it cannot apply comes back
     unchanged. A shell is in a different position -- it has names, and the engine will hand it the
@@ -321,8 +331,8 @@ def _checked_opts(handle, dialect_id, style, **kw):
     Cantonese readings), and style=9 / style=-2 both silently rendered a dialect default.
     The validated aliases come from the built-in dialect's immutable style table and are cached
     after the first explicit-style call; every call still checks its requested value against them.
+    ``value`` is already an ``int``: nothing here calls back into caller-supplied objects.
     """
-    value = int(style)
     if value != -1:  # -1 is the sentinel Style.DEFAULT: "the dialect's own default"
         aliases = _DECLARED_STYLES.get(dialect_id)
         if aliases is None:
@@ -342,7 +352,6 @@ def _checked_opts(handle, dialect_id, style, **kw):
                 f"{value} is not a style of dialect {dialect_id!r}; it declares {declared} -- "
                 f"or pass Style.DEFAULT for the dialect's own default"
             )
-    return _make_opts(style, **kw)
 
 
 
@@ -357,7 +366,7 @@ class Engine:
     ``load_traditional_dict`` mutate tables those reads walk: see their docstrings.
     """
 
-    __slots__ = ("_handle", "_dialect_id", "_dict_dir", "_state", "_active", "_closing")
+    __slots__ = ("_handle", "_dialect_id", "_dict_dir", "_state", "_active", "_owners", "_closing")
 
     #: The environment variable a deployment sets to point at its own dictionary root. It is read HERE, in
     #: the shell, and never inside the library: the C++/C surface deliberately has no implicit path
@@ -372,6 +381,7 @@ class Engine:
         self._handle: Optional[int] = None
         self._state = threading.Condition()
         self._active = 0
+        self._owners: dict[int, int] = {}
         self._closing = False
         lib = _library()
         # Validate BOTH arguments before touching the filesystem. pathlib swallows the
@@ -468,6 +478,8 @@ class Engine:
             if self._closing or self._handle is None:
                 raise ValueError("this Engine is closed")
             self._active += 1
+            owner = threading.get_ident()
+            self._owners[owner] = self._owners.get(owner, 0) + 1
             return self._handle
 
     def _ensure_open(self) -> None:
@@ -477,6 +489,12 @@ class Engine:
 
     def _release_handle(self) -> None:
         with self._state:
+            owner = threading.get_ident()
+            held = self._owners.get(owner, 0) - 1
+            if held > 0:
+                self._owners[owner] = held
+            else:
+                self._owners.pop(owner, None)
             self._active -= 1
             if self._active == 0:
                 self._state.notify_all()
@@ -493,6 +511,8 @@ class Engine:
         """Release the native handle after in-flight calls finish. Idempotent and safe to race
         with other ``close()`` calls or with reads on other threads."""
         with self._state:
+            if self._owners.get(threading.get_ident(), 0):
+                raise RuntimeError("cannot close an Engine while this thread has an active native call")
             if self._closing:
                 while self._closing:
                     self._state.wait()
@@ -580,31 +600,9 @@ class Engine:
         mark_neutral_as_5: bool = False,
         on_error: Union[OnError, int] = OnError.DEFAULT,
     ) -> List[Segment]:
-        with self._borrow_handle() as handle:
-            return self._run_query_leased(
-                handle,
-                text,
-                sandhi=sandhi,
-                style=style,
-                include_candidates=include_candidates,
-                include_reading=include_reading,
-                v_to_u=v_to_u,
-                mark_neutral_as_5=mark_neutral_as_5,
-                on_error=on_error,
-            )
-
-    def _run_query_leased(self, handle, text, *, sandhi,
-        style: Union[Style, int] = Style.DEFAULT,
-        include_candidates: bool = False,
-        include_reading: bool = False,
-        v_to_u: bool = False,
-        mark_neutral_as_5: bool = False,
-        on_error: Union[OnError, int] = OnError.DEFAULT,
-    ) -> List[Segment]:
-        """One conversion while the caller holds a native-call lease for ``handle``."""
-        lib = _library()
+        self._ensure_open()
         raw = _encode_text(text, "text")
-        opts = _checked_opts(handle, self._dialect_id,
+        style_value, opts = _prepare_opts(
             style,
             on_error=on_error,
             include_candidates=include_candidates,
@@ -612,6 +610,16 @@ class Engine:
             v_to_u=v_to_u,
             mark_neutral_as_5=mark_neutral_as_5,
         )
+        if sandhi is not None:
+            third_tone, bu, yi = sandhi
+            sandhi = (bool(third_tone), bool(bu), bool(yi))
+        with self._borrow_handle() as handle:
+            _validate_style(handle, self._dialect_id, style_value)
+            return self._run_query_leased(handle, raw, opts=opts, sandhi=sandhi)
+
+    def _run_query_leased(self, handle, raw, *, opts, sandhi) -> List[Segment]:
+        """One conversion while the caller holds a native-call lease for ``handle``."""
+        lib = _library()
 
         out = _RESULT_PTR()
         byref = ctypes.byref
@@ -788,9 +796,10 @@ class Engine:
         raw.tone = int(reading.tone)
         raw.tone_kind = int(reading.tone_kind)
         raw.source = int(reading.source)
+        style_value, opts = _prepare_opts(style, v_to_u=v_to_u, mark_neutral_as_5=mark_neutral_as_5)
 
         with self._borrow_handle() as handle:
-            opts = _checked_opts(handle, self._dialect_id, style, v_to_u=v_to_u, mark_neutral_as_5=mark_neutral_as_5)
+            _validate_style(handle, self._dialect_id, style_value)
             out = ctypes.c_char_p()
             status = lib.cppp2_render_syllable(
                 handle, ctypes.byref(raw), ctypes.byref(opts), ctypes.byref(out)
@@ -812,10 +821,10 @@ class Engine:
         lib = _library()
         self._ensure_open()
         raw = _encode_text(reading, "reading")
+        style_value = int(style if style is not None else Style.DEFAULT)
         with self._borrow_handle() as handle:
             out = ctypes.c_char_p()
-            status = lib.cppp2_tone_convert(handle, raw, int(style if style is not None else Style.DEFAULT),
-                                            ctypes.byref(out))
+            status = lib.cppp2_tone_convert(handle, raw, style_value, ctypes.byref(out))
             _ffi.raise_for_status(status, "cppp2_tone_convert")
             try:
                 return _ffi.decode(out)
@@ -849,14 +858,13 @@ class Engine:
         lib = _library()
         self._ensure_open()
         raw = _encode_text(hanzi, "hanzi")
+        style_value, opts = _prepare_opts(
+            style,
+            v_to_u=v_to_u,
+            mark_neutral_as_5=mark_neutral_as_5,
+        )
         with self._borrow_handle() as handle:
-            opts = _checked_opts(
-                handle,
-                self._dialect_id,
-                style,
-                v_to_u=v_to_u,
-                mark_neutral_as_5=mark_neutral_as_5,
-            )
+            _validate_style(handle, self._dialect_id, style_value)
 
             out_list = ctypes.POINTER(ctypes.c_char_p)()
             out_count = ctypes.c_size_t()
@@ -937,8 +945,9 @@ class Engine:
             raise CppPinyinError(f"dictionary file does not exist: {target}")
         _check_dict_file(target)
         call = getattr(lib, entry_point)
+        encoded_path = _encode_path(target, "path")
         with self._borrow_handle() as handle:
-            status = call(handle, _encode_path(target, "path"), 1 if clear else 0)
+            status = call(handle, encoded_path, 1 if clear else 0)
             _ffi.raise_for_status(status, entry_point, str(target))
 
 

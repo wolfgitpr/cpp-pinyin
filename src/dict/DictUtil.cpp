@@ -39,8 +39,9 @@ namespace cpp_pinyin::v2
     }
 
     // Split line into key/value by separator, skipping leading/trailing whitespace.
-    // Returns false if line is empty or has no separator.
-    static bool splitLine(const std::string &line, const char sep, std::string &key, std::string &value) {
+    // Returns false if line is empty, has no separator, has an empty key, or (unless allowed) an empty value.
+    static bool splitLine(const std::string &line, const char sep, std::string &key, std::string &value,
+                          bool allowEmptyValue = false) {
         // Find first non-whitespace
         const size_t start = line.find_first_not_of(" \t\r\n");
         if (start == std::string::npos)
@@ -54,11 +55,12 @@ namespace cpp_pinyin::v2
 
         key = line.substr(start, sepPos - start);
         value = line.substr(sepPos + 1, end - sepPos - 1);
-        return !key.empty() && !value.empty();
+        return !key.empty() && (allowEmptyValue || !value.empty());
     }
 
     template <typename InsertFunc>
-    static bool processFileGeneric(std::istream &file, const char &sep1, InsertFunc insertFunc) {
+    static bool processFileGeneric(std::istream &file, const char &sep1, InsertFunc insertFunc,
+                                   bool allowEmptyValue = false) {
         if (!file.good()) {
             return false;
         }
@@ -67,7 +69,7 @@ namespace cpp_pinyin::v2
         size_t parsed = 0;
         size_t skippedNonBlank = 0;
         while (std::getline(file, line)) {
-            if (splitLine(line, sep1, key, value)) {
+            if (splitLine(line, sep1, key, value, allowEmptyValue)) {
                 insertFunc(key, value);
                 parsed++;
             } else if (line.find_first_not_of(" \t\r\n") != std::string::npos) {
@@ -114,12 +116,14 @@ namespace cpp_pinyin::v2
 
     bool loadDict(const std::filesystem::path &dict_dir, std::bitset<CHAR16_TABLE_SIZE> &bits, const char &sep1) {
         auto file = openFile(dict_dir);
-        return processFileGeneric(*file, sep1,
-                                  [&bits](const std::string &key, const std::string &)
-                                  {
-                                      const char16_t k = toU16(key)[0];
-                                      bits.set(static_cast<uint16_t>(k));
-                                  });
+        return processFileGeneric(
+            *file, sep1,
+            [&bits](const std::string &key, const std::string &)
+            {
+                const char16_t k = toU16(key)[0];
+                bits.set(static_cast<uint16_t>(k));
+            },
+            /*allowEmptyValue=*/true);
     }
 
     bool loadDict(const std::filesystem::path &dict_dir, std::array<uint16_t, CHAR16_TABLE_SIZE> &index,
