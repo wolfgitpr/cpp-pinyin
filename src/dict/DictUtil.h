@@ -31,6 +31,11 @@ namespace cpp_pinyin::v2
 
     // --- Direct-indexed array loaders (for char16_t-keyed dicts) ---
 
+    /// Whether this build compiled in a fallback for `requested` (matched by its last two components).
+    /// EngineImpl::init() uses this to decide whether an absent optional user dictionary is supplied by an
+    /// embedded dialect; a real on-disk dialect directory never reaches this fallback for that optional file.
+    [[nodiscard]] bool hasEmbeddedTable(const std::filesystem::path &requested);
+
     // trans_word: char16_t → char16_t, stored in flat array[CHAR16_TABLE_SIZE], sentinel = 0
     bool loadDict(const std::filesystem::path &dict_dir, std::array<char16_t, CHAR16_TABLE_SIZE> &table,
                   const char &sep1 = ':');
@@ -52,6 +57,9 @@ namespace cpp_pinyin::v2
     /// Loads a phrase dictionary. When `phraseStartOut` is given, every character that begins a key is
     /// recorded in it -- the caller uses that bitmap to decide whether the sliding window must open at a
     /// character, and deriving it here keeps the index and the map contents from ever disagreeing.
+    ///
+    /// Content is deliberately lenient: malformed rows and rows with an empty reading are skipped, and keys
+    /// longer than four UTF-16 code units are skipped (never truncated into a different four-unit key).
     ///
     /// `normalizeReading` is MANDATORY: it maps a reading as written in the file onto the form this
     /// dialect stores internally (Mandarin `"zhi4"` -> `"zhì"`; Cantonese identity). It used to default to

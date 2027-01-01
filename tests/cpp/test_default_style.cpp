@@ -32,6 +32,10 @@ TEST_CASE("an empty config asks for the dialect's own default", "[default_style]
     CHECK(cpp_pinyin::v2::resolveStyle(cpp_pinyin::v2::Style{0}, 1) == 0);
     CHECK(cpp_pinyin::v2::resolveStyle(cpp_pinyin::v2::MandarinStyle::TONE3, 1) == 8);
     CHECK(cpp_pinyin::v2::resolveStyle(cpp_pinyin::v2::CantoneseStyle::FIRST_LETTER, 8) == 3);
+    // Other negative numbers are NOT aliases for the default; they are undeclared styles and reach the
+    // converter unchanged, where every unset slot/out-of-range value is a pass-through.
+    CHECK(cpp_pinyin::v2::resolveStyle(cpp_pinyin::v2::Style{-2}, 1) == -2);
+    CHECK(cpp_pinyin::v2::resolveStyle(cpp_pinyin::v2::Style{-1}, 8) == 8);
 
     // A dialect that marks no `isDefault` entry (`defaultStyleOf` == -1) keeps the numbering every
     // dialect shared before styles had names: 0, i.e. pass the reading through. Custom dialects do not

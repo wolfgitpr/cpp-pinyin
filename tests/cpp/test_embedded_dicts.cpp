@@ -14,6 +14,7 @@
 #include <cpp-pinyin2/ext/Registry.h>
 
 #include <filesystem>
+#include <fstream>
 #include <string>
 
 namespace
@@ -54,6 +55,67 @@ TEST_CASE("D3: the embedded build serves both dialects", "[embed][engine]") {
         REQUIRE(opened.has_value());
         CHECK(opened.value().query("你好").has_value());
     }
+}
+
+TEST_CASE("D3: embedded build carries the shipped user-dictionary overrides", "[embed][engine][userdict]") {
+    // 澄清, 汤汤 and 到了 are overridden by data/dialects/mandarin/user_dict.txt. The four required tables
+    // always took the embedded fallback; the optional user table used to be probed on disk only, so an
+    // embedded engine silently read 澄 as deng4 and 汤汤/到了 from the built-in layer instead of matching
+    // the distributed data. Compare every case with an engine opened from the real disk tables.
+    const cpp_pinyin::v2::Registry registry;
+    const std::filesystem::path root = absentRoot();
+    REQUIRE_FALSE(std::filesystem::exists(root));
+    const auto embedded = cpp_pinyin::v2::Engine::open(registry, root, "mandarin").value();
+    const auto onDisk =
+        cpp_pinyin::v2::Engine::open(registry, std::filesystem::current_path() / "dict", "mandarin").value();
+    cpp_pinyin::v2::EngineConfig cfg;
+    cfg.style = cpp_pinyin::v2::MandarinStyle::TONE3;
+    const char *const phrases[] = {u8"澄清", u8"汤汤", u8"到了"};
+    for (const char *phrase : phrases) {
+        const std::string expected = onDisk.query(phrase, cfg).value().join();
+        INFO("phrase=" << phrase);
+        CHECK(embedded.query(phrase, cfg).value().join() == expected);
+    }
+    CHECK(embedded.query(u8"澄清", cfg).value().join() == "cheng2 qing1");
+    CHECK(embedded.query(u8"汤汤", cfg).value().join() == "shang1 shang1");
+    CHECK(embedded.query(u8"到了", cfg).value().join() == "dao4 le1");
+}
+
+TEST_CASE("D3: a real on-disk dialect directory without user_dict stays an empty user layer",
+          "[embed][engine][userdict]") {
+    namespace fs = std::filesystem;
+    const fs::path root = fs::temp_directory_path() / "cpp-pinyin2-embedded-real-dir";
+    std::error_code ec;
+    fs::remove_all(root, ec);
+    fs::create_directories(root, ec);
+    fs::copy(fs::current_path() / "dict" / "mandarin", root / "mandarin", fs::copy_options::recursive, ec);
+    REQUIRE_FALSE(ec);
+    fs::remove(root / "mandarin" / "user_dict.txt", ec);
+    REQUIRE_FALSE(ec);
+
+    const cpp_pinyin::v2::Registry registry;
+    cpp_pinyin::v2::EngineConfig cfg;
+    cfg.style = cpp_pinyin::v2::MandarinStyle::TONE3;
+    {
+        const auto real = cpp_pinyin::v2::Engine::open(registry, root, "mandarin").value();
+        // Required tables are the real disk ones; optional user_dict is absent, so no embedded user layer
+        // from a possibly different generation may be mixed in.
+        CHECK(real.query(u8"澄清", cfg).value().join() == "deng4 qing1");
+        CHECK(real.query(u8"汤汤", cfg).value().join() == "tang1 tang1");
+        CHECK(real.query(u8"到了", cfg).value().join() == "dao4 liao3");
+    }
+    {
+        std::ofstream out(root / "mandarin" / "user_dict.txt", std::ios::binary | std::ios::trunc);
+        REQUIRE(out.is_open());
+        out << u8"澄清:ce4 qing1\n";
+    }
+    {
+        const auto real = cpp_pinyin::v2::Engine::open(registry, root, "mandarin").value();
+        CHECK(real.query(u8"澄清", cfg).value().join() == "ce4 qing1");
+        CHECK(real.query(u8"汤汤", cfg).value().join() == "tang1 tang1");
+        CHECK(real.query(u8"到了", cfg).value().join() == "dao4 liao3");
+    }
+    fs::remove_all(root, ec);
 }
 
 #else

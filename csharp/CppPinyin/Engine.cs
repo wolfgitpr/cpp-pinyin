@@ -43,10 +43,11 @@ namespace CppPinyin2
         /// </summary>
         /// <param name="dialectId">A dialect id from <see cref="DialectIds"/>, e.g. <c>"mandarin"</c>.</param>
         /// <param name="dictDirectory">
-        /// Directory holding <c>&lt;dialectId&gt;/</c> dictionary files, or <see langword="null"/> to use
-        /// the copy shipped next to this assembly (the package's build-time copy of <c>data/dialects</c>).
-        /// There is deliberately no environment-variable lookup: a hidden search path is how the wrong
-        /// dictionary gets loaded without anyone noticing.
+        /// Directory holding <c>&lt;dialectId&gt;/</c> dictionary files, or <see langword="null"/> to resolve
+        /// the root in the wrapper layer: a nonempty <c>CPP_PINYIN2_DICT_DIR</c> environment variable wins,
+        /// otherwise the copy shipped next to this assembly (the package's build-time copy of
+        /// <c>data/dialects</c>) is used. The native library itself never reads the environment; an invalid
+        /// override is passed through so its own missing-file diagnosis is surfaced.
         /// </param>
         public Engine(string dialectId, string? dictDirectory = null)
         {

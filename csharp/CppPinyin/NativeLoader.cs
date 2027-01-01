@@ -100,40 +100,63 @@ namespace CppPinyin2
                 return IntPtr.Zero; // not ours: let the runtime decide
             }
 
-            foreach (string directory in SearchPath())
+            foreach (string candidate in CandidatePaths(SearchPath(), NativeMethods.Library))
             {
-                if (!Directory.Exists(directory))
+                if (File.Exists(candidate) && NativeLibrary.TryLoad(candidate, out IntPtr handle))
                 {
-                    continue;
-                }
-
-                foreach (string candidate in Candidates(directory))
-                {
-                    if (File.Exists(candidate) && NativeLibrary.TryLoad(candidate, out IntPtr handle))
-                    {
-                        return handle;
-                    }
+                    return handle;
                 }
             }
 
             throw new CppPinyinException(DescribeMissingLibrary());
         }
 
-        private static IEnumerable<string> Candidates(string directory)
+        private static string NativeSuffix()
         {
-            string baseName = Path.Combine(directory, NativeMethods.Library);
             if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+                return ".dll";
+            if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
+                return ".dylib";
+            return ".so";
+        }
+
+        /// <summary>
+        /// Candidate full paths in probe order: the exact recorded stem in every search directory first,
+        /// then the one toolchain-prefix alias in every directory. The old directory-major order let an
+        /// unrelated alias beside the application shadow the package's exact library.
+        /// </summary>
+        internal static IEnumerable<string> CandidatePaths(IEnumerable<string> directories, string recorded)
+        {
+            string suffix = NativeSuffix();
+            foreach (string stem in CandidateStems(recorded))
             {
-                yield return baseName + ".dll";
+                foreach (string directory in directories)
+                {
+                    if (Directory.Exists(directory))
+                        yield return Path.Combine(directory, stem + suffix);
+                }
             }
-            else if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
-            {
-                yield return baseName + ".dylib";
-            }
-            else
-            {
-                yield return baseName + ".so";
-            }
+        }
+
+        /// <summary>
+        /// File-name stems to probe for the recorded DllImport name. The prefix differs by toolchain, not by
+        /// platform contract: MSVC builds <c>cpp-pinyin2.dll</c>, MinGW builds <c>libcpp-pinyin2.dll</c>, ELF
+        /// and Mach-O normally carry <c>lib</c>. A pooled nupkg necessarily records one BuildInfo for all RIDs
+        /// (the managed assemblies must stay byte-identical), so the Windows asset and the recorded stem can
+        /// legitimately disagree on that prefix. Try the exact recorded name first, then its one-prefix alias;
+        /// never guess a different project/library name.
+        /// </summary>
+        internal static IEnumerable<string> CandidateStems(string recorded)
+        {
+            if (string.IsNullOrEmpty(recorded))
+                yield break;
+            yield return recorded;
+            // Only this project's two generated stems are aliases. Arbitrary "lib..." words must not be
+            // stripped into unrelated library names ("library" -> "rary").
+            if (recorded == "libcpp-pinyin2")
+                yield return "cpp-pinyin2";
+            else if (recorded == "cpp-pinyin2")
+                yield return "libcpp-pinyin2";
         }
     }
 }

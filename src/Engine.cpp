@@ -102,6 +102,13 @@ namespace cpp_pinyin::v2
         EngineImpl engine;
     };
 
+    namespace detail
+    {
+        int toneNotationForC(const Engine &engine) noexcept {
+            return engine.impl_ ? static_cast<int>(engine.impl_->engine.notation()) : 0;
+        }
+    }  // namespace detail
+
     // The manifest is checked before any table is read (dict/DictManifest). kSupportedDictFormat is also
     // parsed by tools/check_bindings.py against every shipped format.txt. An empty version (non-CMake build)
     // skips the min_library check rather than guessing.

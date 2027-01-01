@@ -5,6 +5,7 @@
 // against the matching cpp_pinyin::v2::ManTone function. This is the regression guard for K7 (style
 // conversion aligned with pypinyin).
 #include <filesystem>
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -262,4 +263,123 @@ TEST_CASE("Style: 九个风格的转换结果互不相同（分发表注册齐�
         INFO("style=" << static_cast<int>(style));
         CHECK(result[0].rendered == want);
     }
+}
+
+TEST_CASE("BOPOMOFO matches the pypinyin 0.55 reference on every stored Mandarin reading", "[style][bopomofo][batch]") {
+    // Large data-driven parity check: the fixture is generated from the two toned tables (word.txt and
+    // phrases_dict.txt) with pypinyin 0.55's style.bopomofo.converter. One process, one file read and a
+    // simple table walk: 1561 readings stay far below the timing of a single BenchmarkSmoke. The old
+    // initial/final lookup failed the y/w and j/q/x+ü classes outright (一 -> "yi1", 居 -> "ㄐㄨ").
+    std::ifstream table("verified/mandarin_bopomofo.tsv", std::ios::binary);
+    REQUIRE(table.is_open());
+    std::string line;
+    std::size_t rows = 0;
+    while (std::getline(table, line)) {
+        if (!line.empty() && line.back() == '\r')
+            line.pop_back();
+        if (line.empty() || line.front() == '#')
+            continue;
+        const std::size_t tab = line.find('\t');
+        REQUIRE(tab != std::string::npos);
+        const std::string reading = line.substr(0, tab);
+        const std::string expected = line.substr(tab + 1);
+        const std::u16string stored = cpp_pinyin::v2::utf8strToU16str(reading);
+        const std::string got = cpp_pinyin::v2::u16strToUtf8str(cpp_pinyin::v2::ManTone::toneToBopomofo(stored));
+        INFO("reading=" << reading << " expected=" << expected << " got=" << got);
+        CHECK(got == expected);
+        ++rows;
+    }
+    // A truncated or missing fixture must fail, never turn the loop into a vacuous pass.
+    REQUIRE(rows == 1561);
+}
+
+TEST_CASE("TONE2 writes the neutral-tone 5 when and only when markNeutralAs5 asks for it", "[style][tone2][neutral]") {
+    using cpp_pinyin::v2::ManTone;
+    CHECK(ManTone::toneToTone2(u"h\u01CEo", false, true) == u"ha3o");
+    CHECK(ManTone::toneToTone2(u"le", false, true) == u"le5");
+    CHECK(ManTone::toneToTone2(u"le", false, false) == u"le");
+    CHECK(ManTone::toneToTone2(u"de", true, true) == u"de5");
+    // TONE2 puts the digit after the main vowel, not at the end of the syllable.
+    CHECK(ManTone::toneToTone2(u"men", false, true) == u"me5n");
+    CHECK(ManTone::toneToTone2(u"shang", false, true) == u"sha5ng");
+    CHECK(ManTone::toneToTone2(u"hao", false, true) == u"ha5o");
+    CHECK(ManTone::toneToTone2(u"hng", false, true) == u"hn5g");
+    CHECK(ManTone::toneToTone2(u"ng", false, true) == u"n5g");
+    CHECK(ManTone::toneToTone2(u"n\u00FC", true, true) == u"n\u00FC5");
+    // Empty stays empty; an already numeric reading is never doubled, including tones 6..9 and raw tone3.
+    CHECK(ManTone::toneToTone2(u"", false, true).empty());
+    CHECK(ManTone::toneToTone2(u"", false, false).empty());
+    CHECK(ManTone::toneToTone2(u"si6", false, true) == u"si6");
+    CHECK(ManTone::toneToTone2(u"de9", false, true) == u"de9");
+    CHECK(ManTone::toneToTone2(u"hao3", false, true) == u"ha3o");
+    // An already numeric spelling is not doubled.
+    CHECK(ManTone::toneToTone2(u"de5", false, true) == u"de5");
+
+    const cpp_pinyin::v2::Engine man = cpp_test::mandarin();
+    cpp_pinyin::v2::EngineConfig cfg;
+    cfg.style = cpp_pinyin::v2::MandarinStyle::TONE2;
+    CHECK(man.query(u8"好了", cfg).value().join() == "ha3o le");
+    cfg.markNeutralAs5 = true;
+    CHECK(man.query(u8"好了", cfg).value().join() == "ha3o le5");
+    CHECK(man.query(u8"我们", cfg).value().join() == "wo3 me5n");
+    CHECK(man.query(u8"上", cfg).value().join() == "sha4ng");
+    CHECK(man.readings(u8"上", cfg).value() == (std::vector<std::string>{"sha4ng", "sha5ng", "sha3ng"}));
+    // The other numeric styles keep their already documented neutral handling.
+    cfg.style = cpp_pinyin::v2::MandarinStyle::TONE3;
+    CHECK(man.query(u8"好了", cfg).value().join() == "hao3 le5");
+    cfg.markNeutralAs5 = false;
+    CHECK(man.query(u8"好了", cfg).value().join() == "hao3 le");
+}
+
+TEST_CASE("External tone3 normalization keeps unmarked ü and maps nasal syllables", "[style][mandarin][normalize]") {
+    using cpp_pinyin::v2::ManTone;
+    // ü carries no tone here: the mark sits on e and must survive as ü in the stored form.
+    CHECK(ManTone::normalizeReading(u"l\u00FCe4") == u"l\u00FC\u00E8");
+    CHECK(ManTone::normalizeReading(u"lve4") == u"l\u00FC\u00E8");
+    CHECK(ManTone::normalizeReading(u"n\u00FCe4") == u"n\u00FC\u00E8");
+    // The marked-ü cases the old path already got right stay byte-identical.
+    CHECK(ManTone::normalizeReading(u"n\u00FC3") == u"n\u01DA");
+    CHECK(ManTone::normalizeReading(u"lv4") == u"l\u01DC");
+    CHECK(ManTone::normalizeReading(u"de5") == u"de");
+    CHECK(ManTone::normalizeReading(u"de0") == u"de");
+    // Standalone nasal syllables become their tone-marked table forms, not a literal tone digit.
+    CHECK(ManTone::normalizeReading(u"n2") == u"\u0144");
+    CHECK(ManTone::normalizeReading(u"n3") == u"\u0148");
+    CHECK(ManTone::normalizeReading(u"n4") == u"\u01F9");
+    CHECK(ManTone::normalizeReading(u"m2") == u"\u1E3F");
+    CHECK(ManTone::normalizeReading(u"m1") == u"m\u0304");
+    CHECK(ManTone::normalizeReading(u"m4") == u"m\u0300");
+    // U+1E0F is d-with-line-below, not a nasal-tone letter; it must pass every style as itself.
+    CHECK(ManTone::normalizeReading(u"\u1E0F") == u"\u1E0F");
+    CHECK(ManTone::toneToNormal(u"\u1E0F") == u"\u1E0F");
+    CHECK(ManTone::toneToTone2(u"\u1E0F", false, true) == u"\u1E0F5");
+    CHECK(ManTone::toneToTone2(u"\u1E0F", false, false) == u"\u1E0F");
+    // Real decomposed m+combining marks round-trip through every tone style.
+    const std::u16string m4 = u"m\u0300";
+    const std::u16string m1 = u"m\u0304";
+    CHECK(ManTone::toneToNormal(m4) == u"m");
+    CHECK(ManTone::toneToTone(m4) == m4);
+    CHECK(ManTone::toneToTone2(m4, false, true) == u"m4");
+    CHECK(ManTone::toneToTone2(m1, false, true) == u"m1");
+    CHECK(ManTone::toneToTone3(m4, false, true) == u"m4");
+    CHECK(ManTone::toneToTone3(m1, false, true) == u"m1");
+    CHECK(ManTone::toneToBopomofo(m4) == u"\u3107\u3128\u02CB");
+    CHECK(ManTone::toneToBopomofo(m1) == u"\u3107\u3128");
+    CHECK(ManTone::toneToBopomofo(u"\u1E0F") == u"\u1E0F\u02D9");
+    CHECK(ManTone::toneToTone3(u"", false, true).empty());
+}
+
+TEST_CASE("only -1 asks for the default; other negative styles pass stored readings through",
+          "[style][mandarin][negative]") {
+    const cpp_pinyin::v2::Engine man = cpp_test::mandarin();
+    cpp_pinyin::v2::EngineConfig cfg;
+    cfg.style = -1;
+    CHECK(man.query(u8"略", cfg).value().join() == "lv\u00E8");  // default TONE folds ü to v
+    cfg.style = -2;
+    CHECK(man.query(u8"略", cfg).value().join() == u8"lüè");  // undeclared: raw stored spelling
+    CHECK(man.query(u8"略", cfg).value()[0].reading.spelling.empty());  // includeReading still off
+    cfg.style = -1;
+    CHECK(man.readings(u8"女", cfg).value() == (std::vector<std::string>{u8"nǚ", "nv"}));
+    cfg.style = -2;
+    CHECK(man.readings(u8"女", cfg).value() == (std::vector<std::string>{u8"nǚ", u8"nü"}));
 }

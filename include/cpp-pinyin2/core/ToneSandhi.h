@@ -34,6 +34,12 @@ namespace cpp_pinyin::v2
     // structured field that describes the rewrite (`Segment::reading.tone`, written even when the caller
     // did not ask for structured readings -- it is the rule's own output, not a re-derivation).
     //
+    // CALL ONCE PER RESULT. This free function rewrites the supplied Result in place and keeps no private
+    // baseline; a second call reads the already rewritten rendered strings as if they were lexical tones
+    // (一不是: yi2 bu2 shi4 on the first call, yi4 bu2 shi4 on the second). It is therefore NOT idempotent.
+    // The C entry cppp2_apply_tone_sandhi is different because its result owner retains the original rows:
+    // there, repeating a fixed option set is idempotent and enabling fewer rules never undoes prior output.
+    //
     // NOT rewritten: tokenisation, phrase matching, disambiguation, `text` / `candidates` /
     // `failure_kind`. The row count does not change.
     //

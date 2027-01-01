@@ -79,7 +79,9 @@ namespace
             REQUIRE(out.good());
             out << body;
         };
-        put("word.txt", u8"他:ta1,ta7\n");
+        // ü in a trailing-digit dialect is an ordinary spelling vowel, not evidence of tone-marked tables.
+        // It must not flip the whole codec: 她's first reading is tone 7 and stays structured as such.
+        put("word.txt", u8"他:ta1,ta7\n她:ta7\n女:nü3\n");
         put("phrases_dict.txt", u8"他们:ta1,men2\n");
         put("phrases_map.txt", u8"他:2\n");
         put("trans_word.txt", u8"祂:他\n");
@@ -113,6 +115,18 @@ TEST_CASE("A dialect with seven tones flows through the whole pipeline", "[diale
     const auto readRows = engine.query(u8"他", cfgR).value();
     REQUIRE(readRows.size() == 1);
     CHECK(readRows[0].reading.tone == 1);  // the first-stored reading is tone 1
+
+    const auto toneSeven = engine.query(u8"她", cfgR).value();
+    REQUIRE(toneSeven.size() == 1);
+    CHECK(toneSeven[0].reading.initial == "t");
+    CHECK(toneSeven[0].reading.fin == "a");
+    CHECK(toneSeven[0].reading.tone == 7);
+    CHECK(toneSeven[0].reading.spelling == "ta7");
+    const auto withUmlaut = engine.query(u8"女", cfgR).value();
+    REQUIRE(withUmlaut.size() == 1);
+    CHECK(withUmlaut[0].reading.tone == 3);
+    CHECK(withUmlaut[0].reading.initial == "n");
+    CHECK(withUmlaut[0].reading.spelling == u8"nü3");
 
     //    The tone SEVEN reading has to be reachable too: `readings()` lists every reading of the character, and
     //    one of them spells the digit that a six-tone domain could not have carried.

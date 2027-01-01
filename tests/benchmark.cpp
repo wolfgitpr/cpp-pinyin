@@ -541,11 +541,11 @@ namespace
         return oss.str();
     }
 
-    static void writeJson(const std::string &path) {
+    static bool writeJson(const std::string &path) {
         std::ofstream out(path);
         if (!out) {
             std::cerr << "ERROR: cannot write " << path << std::endl;
-            return;
+            return false;
         }
         out << "{\n \"tool\": \"cpp-pinyin2 Benchmark\",\n \"schema\": 1,\n \"timestamp\": \"" << timestampNow()
             << "\",\n \"repeats\": " << g_repeats << ",\n \"cases\": [\n";
@@ -564,7 +564,13 @@ namespace
         out << " ],\n \"index\": {\"cases\": " << g_results.size() << ", \"noisy_cases\": " << noisyCaseCount()
             << ", \"definition\": \"geomean of per-case min_us over the non-noisy cases\""
             << ", \"index_geomean_min_us_excl_noisy\": " << fmtJson(indexGeomean()) << "}\n}\n";
+        out.flush();
+        if (!out) {
+            std::cerr << "ERROR: failed while writing " << path << std::endl;
+            return false;
+        }
         std::cout << "wrote " << path << std::endl;
+        return true;
     }
 
     // Reader for the file writeJson() just described -- not a general JSON parser, and deliberately so:
@@ -622,16 +628,18 @@ namespace
 
     // Noise band, measured on this machine 2026-09-29: eight identical runs of this binary, comparing
     // each case's min, gave a worst spread of 4.55% (the Mixed case), second 3.57%, third 3.51%, median
-    // 0.00%. The band is therefore 6% -- anything tighter would report the noisiest case as a
-    // regression about as often as a real one. It is a property of the INSTRUMENT, not of the code under
-    // test, which is why the comparison prints the band it applied next to each verdict.
+    // 0.00%. The band is therefore the multiplicative interval [1/1.06, 1.06] (about -5.7%..+6%, not a
+    // symmetric +/-6%): anything tighter would report the noisiest case as a regression about as often as
+    // a real one. It is a property of the INSTRUMENT, not of the code under test, which is why the
+    // comparison prints the band it applied next to each verdict.
     static constexpr double kNoiseBandRatio = 1.06;
 
     // The wide band for the cases the report marks noisy (dictionary loading), measured the same day:
     // five runs spread 11.0-11.1%, three runs 10.5-19.0%, and one run whose five samples spread max/min =
     // 1.39. (That last figure used to cite BACKLOG.md, a document this repository never tracked; the
     // measurement stands on its own -- PERFORMANCE.md §2.4 records the same day's load-case spread.)
-    // 20% covers the tail; the LoadCheck gate next door uses a 20x margin for the same reason.
+    // The upper multiplier 1.20 (about -16.7%..+20%) covers the tail; the LoadCheck gate next door uses a
+    // 20x margin for the same reason.
     static constexpr double kNoisyBandRatio = 1.20;
 
     // The comparison is on MIN, not on the median the tables show. Two reasons, both measured: the
@@ -640,12 +648,12 @@ namespace
     // version of this table report a 2.0x "regression" on `readings` that no code change could explain.
     // Min over thousands of samples is the stable estimator for exactly those cases; the tables keep
     // showing the median because that is what the docs already quote.
-    static void printComparison(const std::string &path) {
+    static bool printComparison(const std::string &path) {
         size_t baseline_repeats = 0;
         const auto baseline = readBaseline(path, baseline_repeats);
         if (baseline.empty()) {
             std::cout << std::endl << "BENCH_COMPARE error=1 reason=empty-or-unreadable-baseline" << std::endl;
-            return;
+            return false;
         }
 
         printHeader("COMPARISON vs " + path);
@@ -661,6 +669,7 @@ namespace
         size_t compared = 0;
         double worst_ratio = 0;
         std::string worst_name;
+        const long noisy_band_pct = std::lround((kNoisyBandRatio - 1.0) * 100.0);
 
         for (const auto &r : g_results) {
             const auto it = baseline.find(r.name);
@@ -693,7 +702,7 @@ namespace
                       << ((ratio > band)             ? "  worse"
                               : (ratio < 1.0 / band) ? "  better"
                                                      : "")
-                      << (it->second.noisy ? "  (noisy case, +/-15% band)" : "") << std::endl;
+                      << (it->second.noisy ? "  (noisy case, multiplicative band 1/1.20..1.20)" : "") << std::endl;
         }
         for (const auto &kv : baseline) {
             bool present = false;
@@ -705,17 +714,21 @@ namespace
             if (!present)
                 missing++;
         }
+        if (compared == 0) {
+            std::cout << "BENCH_COMPARE error=1 reason=no-common-cases missing=" << missing << " extra=" << extra
+                      << std::endl;
+            return false;
+        }
 
         const double geomean_ratio = compared ? std::exp(sum_log_ratio / static_cast<double>(compared)) : 0.0;
         const bool repeats_match = (baseline_repeats == 0 || baseline_repeats == g_repeats);
         const long band_pct = std::lround((kNoiseBandRatio - 1.0) * 100.0);
-        const long noisy_band_pct = std::lround((kNoisyBandRatio - 1.0) * 100.0);
         if (!g_brief) {
             say("");
             say("better / tied / worse = " + std::to_string(better) + " / " + std::to_string(tied) + " / " +
-                std::to_string(worse) + "   (tied = inside +/-" + std::to_string(band_pct) +
-                "%, the measured noise band of this instrument; dictionary loading uses +/-" +
-                std::to_string(noisy_band_pct) + "%)");
+                std::to_string(worse) +
+                "   (tied = ratio inside [1/1.06, 1.06], the measured noise band of this instrument; "
+                "dictionary loading uses [1/1.20, 1.20])");
             if (missing || extra)
                 say("cases only in baseline = " + std::to_string(missing) +
                     ", only in this run = " + std::to_string(extra));
@@ -732,6 +745,7 @@ namespace
             std::cout << " worst_ratio=" << std::fixed << std::setprecision(4) << worst_ratio << " worst_case=\""
                       << worst_name << "\"";
         std::cout << std::endl;
+        return true;
     }
 
     static void usage(const char *argv0) {
@@ -789,11 +803,12 @@ int main(int argc, char *argv[]) {
     benchCallbackPaths(man);
     printSummary();
     printMarker();
-    if (!json_path.empty())
-        writeJson(json_path);
-    if (!compare_path.empty())
-        printComparison(compare_path);
+    int exitCode = 0;
+    if (!json_path.empty() && !writeJson(json_path))
+        exitCode = 1;
+    if (!compare_path.empty() && !printComparison(compare_path))
+        exitCode = 1;
 
     std::cout << std::endl << "Done." << std::endl;
-    return 0;
+    return exitCode;
 }

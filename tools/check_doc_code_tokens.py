@@ -100,7 +100,7 @@ def self_test(tmp: Path) -> int:
     def tree(label: str, body: str) -> Path:
         root = tmp / label
         (root / "docs").mkdir(parents=True, exist_ok=True)
-        (root / "docs" / "GUIDE.md").write_text(body, encoding="utf-8", newline="")
+        (root / "docs" / "GUIDE.md").write_bytes((body).encode("utf-8"))
         return root
 
     cases = [

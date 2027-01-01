@@ -148,10 +148,14 @@ cppp2_engine *cppp2_open(const cppp2_registry *registry, const char *dialect_id,
 void cppp2_destroy(cppp2_engine *engine) { delete engine; }
 
 int32_t cppp2_dialect_ids(const cppp2_registry *registry, char ***out_ids, size_t *out_count) {
+    // Clear every output that was supplied before validating the other one: the header promises that on
+    // error both outputs are cleared, and a caller with a stale non-NULL slot must not keep it.
+    if (out_ids != nullptr)
+        *out_ids = nullptr;
+    if (out_count != nullptr)
+        *out_count = 0;
     if (out_ids == nullptr || out_count == nullptr)
         return CPPP2_ERR_INVALID_ARG;
-    *out_ids = nullptr;
-    *out_count = 0;
     try {
         const std::vector<std::string> ids = registryOf(registry).ids();
         char **list = dup_list(ids, out_count);
@@ -166,10 +170,12 @@ int32_t cppp2_dialect_ids(const cppp2_registry *registry, char ***out_ids, size_
 }
 
 int32_t cppp2_style_list(const cppp2_engine *engine, cppp2_style **out_styles, size_t *out_count) {
+    if (out_styles != nullptr)
+        *out_styles = nullptr;
+    if (out_count != nullptr)
+        *out_count = 0;
     if (out_styles == nullptr || out_count == nullptr)
         return CPPP2_ERR_INVALID_ARG;
-    *out_styles = nullptr;
-    *out_count = 0;
     if (engine == nullptr || engine->engine.dialect().id.empty())
         return CPPP2_ERR_NOT_READY;
     try {
@@ -291,19 +297,23 @@ int32_t cppp2_apply_tone_sandhi(const cppp2_engine *engine, cppp2_result *result
     if (engine->engine.dialect().toneSandhi != cpp_pinyin::v2::ToneSandhiPass::Mandarin)
         return CPPP2_ERR_INVALID_ARG;
     try {
-        // `Result` wraps its vector (core/Types.h): build the vector, then hand it over.
+        // Always compute from the engine's ORIGINAL rows, never from the previous public rendering.
+        // Sandhi is a rewrite of base readings; feeding an already rewritten tone back as if it were the
+        // lexical tone makes a second call change the answer (一不是: yi2 bu2 shi4 -> yi4 bu2 shi4).
+        // The owner's rows are private to this result and are never modified by the C face, so each call
+        // computes the same target while we only publish rows whose current rendering differs from it.
+        cppp_detail::ResultOwner *owner = cppp_detail::ownerOf(result);
         std::vector<cpp_pinyin::v2::Segment> built;
         built.reserve(result->count);
         for (size_t i = 0; i < result->count; ++i) {
-            const cppp2_segment &row = result->segments[i];
+            const cpp_pinyin::v2::Segment &row = owner->rows[i];
             cpp_pinyin::v2::Segment segment;
-            segment.text = (row.text != nullptr) ? row.text : "";
-            segment.rendered = (row.rendered != nullptr) ? row.rendered : "";
+            segment.text = row.text;
+            segment.rendered = row.rendered;
             // Only "did this row fail" travels: the rules never look at which failure it was, and
             // inventing a finer code here would be a second classification of a failure the C face
             // already classified once when it built the row.
-            segment.failure_kind =
-                (row.failure_kind == CPPP2_OK) ? cpp_pinyin::v2::Code::Ok : cpp_pinyin::v2::Code::InvalidArgument;
+            segment.failure_kind = row.failure_kind;
             built.emplace_back(std::move(segment));
         }
         cpp_pinyin::v2::Result rows(std::move(built));
@@ -318,24 +328,38 @@ int32_t cppp2_apply_tone_sandhi(const cppp2_engine *engine, cppp2_result *result
                 options.yi = (opts->yi != 0);
         }
 
-        const size_t changed = cpp_pinyin::v2::applyMandarinToneSandhi(rows, options);
+        (void)cpp_pinyin::v2::applyMandarinToneSandhi(rows, options);
 
+        // Prepare every replacement off to the side first: a bad_alloc while copying must not leave a
+        // prefix of the public result rewritten and the rest untouched.
+        std::vector<std::pair<size_t, std::string>> pending;
+        pending.reserve(result->count);
         for (size_t i = 0; i < result->count; ++i) {
-            const std::string &now = rows[i].rendered;
-            const char *was = result->segments[i].rendered;
-            if (was != nullptr && now == was)
+            const std::string &target = rows[i].rendered;
+            // A row whose target equals its original lexical rendering was NOT rewritten by any rule
+            // currently enabled. Never publish that as a change: otherwise turning rules off or shrinking
+            // the option set would undo sandhi already applied by an earlier call. Only effects of the
+            // enabled rules accumulate; disabling a rule is a no-op for rows it no longer changes.
+            if (target == owner->rows[i].rendered)
                 continue;
-            // The owner keeps a per-segment override slot instead of replacing the old pointer with a
-            // freshly `new`ed string: the old pointer is a VIEW into a string the owner destroys, so
-            // deleting it was heap corruption waiting for the first caller to run the sandhi pass
-            // (`CppPinyinTests` aborted with 0xc0000374 when it did). Allocate the slots only when a
-            // row actually changes; later calls reuse them so every published pointer stays valid.
-            cppp_detail::ResultOwner *owner = cppp_detail::ownerOf(result);
-            if (owner->renderedOverrides.empty())
-                owner->renderedOverrides.resize(result->count);
-            owner->renderedOverrides[i] = now;
+            const char *current = result->segments[i].rendered;
+            if (current != nullptr && target == current)
+                continue;
+            pending.emplace_back(i, target);
+        }
+        if (!pending.empty() && owner->renderedOverrides.empty())
+            owner->renderedOverrides.resize(result->count);
+        // The owner keeps a per-segment override slot instead of replacing the old pointer with a
+        // freshly `new`ed string: the old pointer is a VIEW into a string the owner destroys, so
+        // deleting it was heap corruption waiting for the first caller to run this pass. Slots are
+        // allocated only when a row changes and reused afterwards; moving a prepared std::string into a
+        // pre-sized slot is noexcept, so the publication loop below cannot throw halfway through.
+        for (auto &entry : pending) {
+            const size_t i = entry.first;
+            owner->renderedOverrides[i] = std::move(entry.second);
             result->segments[i].rendered = owner->renderedOverrides[i].c_str();
         }
+        const size_t changed = pending.size();
         if (out_changed != nullptr)
             *out_changed = changed;
         return CPPP2_OK;  // a status, not the count: `out_changed` carries the count

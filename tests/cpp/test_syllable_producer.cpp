@@ -422,3 +422,27 @@ TEST_CASE("every shipped reading's prepared surface is the table's own spelling"
     CHECK(notRebuiltCells > 0);
     CHECK(notRebuiltCells < cells / 100);
 }
+
+TEST_CASE("an identity-normalizing plugin over tone-marked tables gets the tone-marked codec",
+          "[syllable][producer][plugin]") {
+    // The demo plugin at examples/plugin-dialect keeps the default ToneConverter normalizer (identity) and
+    // reuses the Mandarin tables. Inferring "trailing digit" from identity alone split zhōng as
+    // initial=zh, fin=ōng, tone=0. The engine now refines the notation from the loaded word table.
+    cpp_pinyin::v2::Dialect dialect;
+    dialect.id = "identity-tone-marked";
+    dialect.dictSubDir = "mandarin";
+    cpp_pinyin::v2::Engine engine(dialect, std::filesystem::current_path() / "dict");
+    cpp_pinyin::v2::EngineConfig cfg;
+    cfg.includeReading = true;
+    const auto rows = engine.query(u8"中", cfg).value();
+    REQUIRE(rows.size() == 1);
+    const cpp_pinyin::v2::Syllable &reading = rows[0].reading;
+    CHECK(reading.initial == "zh");
+    CHECK(reading.fin == "ong");
+    CHECK(reading.tone == 1);
+    CHECK(reading.spelling == u8"zhōng");
+    CHECK(reading.tone_kind == cpp_pinyin::v2::ToneKind::base);
+    CHECK(reading.source == cpp_pinyin::v2::ReadingSource::dictionary);
+    // Rendering itself is still the dialect's own pass-through ("zhōng"), not a forced Mandarin style.
+    CHECK(rows[0].rendered == u8"zhōng");
+}

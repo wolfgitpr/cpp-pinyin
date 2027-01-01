@@ -210,6 +210,10 @@ typedef struct cppp2_tone_sandhi_opts {
  * the number of rows changed goes to *out_changed (NULL allowed, reset to 0 on entry). NULL, or count != 0 with
  * NULL segments, returns CPPP2_ERR_INVALID_ARG. A zero-row {0, NULL} result is a successful no-op. The caller
  * must pass a result produced by cppp2_query on the same engine; caller-built non-empty results are unsupported.
+ * `rendered` is library-owned: read it, but do not edit or replace it yourself; this entry is its only writer.
+ * The owner keeps the original query rows, so repeating the same options is idempotent. Each call publishes
+ * only newly enabled rewrites: out_changed counts rows changed by this call, all switches off is a no-op, and
+ * enabling fewer rules never restores the lexical tones of earlier output.
  * A dialect without a sandhi pass (Cantonese) returns CPPP2_ERR_INVALID_ARG and changes nothing; an unusable
  * engine returns NOT_READY. */
 CPP_PINYIN2_EXPORT int32_t cppp2_apply_tone_sandhi(const cppp2_engine *engine, cppp2_result *result,
@@ -265,8 +269,15 @@ CPP_PINYIN2_EXPORT int32_t cppp2_load_user_dict(cppp2_engine *engine, const char
 CPP_PINYIN2_EXPORT int32_t cppp2_load_traditional_dict(cppp2_engine *engine, const char *path, int32_t clear_existing);
 
 /* Same loads with err {code, detail}. detail is a fresh caller-owned string (free with cppp2_string_free), NULL
- * on success or when no detail exists. Empty/malformed tables, empty readings and out-of-range keys/counts are
- * refused with CPPP2_ERR_LOAD, leaving live tables unchanged. Both forms share the same decisions and codes. */
+ * on success or when no detail exists. Both forms share the same decisions and codes, and a failure always
+ * leaves the live tables unchanged. The two tables do NOT share one content policy:
+ *   - user table: I/O failure is CPPP2_ERR_LOAD; content is deliberately lenient. A zero-byte file, malformed
+ *     rows and rows with an empty reading are accepted/skipped, an empty file replaces the user layer with an
+ *     empty one when clear_existing != 0. Keys longer than four UTF-16 code units cannot be indexed and are
+ *     skipped rather than truncated.
+ *   - traditional table: an unreadable path, an empty table, a malformed non-blank row or an empty value is
+ *     CPPP2_ERR_LOAD. It indexes by the FIRST UTF-16 code unit of each side only; extra units in a multi-unit
+ *     key/value are ignored, not rejected (the generated table format is one code unit -> one code unit). */
 CPP_PINYIN2_EXPORT int32_t cppp2_load_user_dict_ex(cppp2_engine *engine, const char *path, int32_t clear_existing,
                                                    cppp2_error *err);
 CPP_PINYIN2_EXPORT int32_t cppp2_load_traditional_dict_ex(cppp2_engine *engine, const char *path,

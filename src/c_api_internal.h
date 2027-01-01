@@ -87,9 +87,15 @@ namespace cppp_detail
 
     // Syllable separators: whitespace, comma, colon, hyphen, apostrophe and slash. None can occur inside one
     // syllable's spelling, so their presence identifies a multi-syllable string for render_syllable to refuse.
+    // "Whitespace" is the Unicode White_Space set, not only ASCII: a caller passing "ni3<U+3000>hao3" must
+    // get INVALID_ARG just like the ASCII-space spelling instead of feeding two syllables to the converter.
     inline bool hasSeparator(const char *s) {
-        for (; s != nullptr && *s != '\0'; ++s) {
-            switch (*s) {
+        if (s == nullptr)
+            return false;
+        const auto *bytes = reinterpret_cast<const unsigned char *>(s);
+        for (size_t i = 0; bytes[i] != 0; ++i) {
+            const unsigned char c = bytes[i];
+            switch (c) {
             case ' ':
             case '\t':
             case '\r':
@@ -105,6 +111,20 @@ namespace cppp_detail
             default:
                 break;
             }
+            // Multi-byte UTF-8 White_Space values. Checking the complete sequence here avoids allocating and
+            // works on the NUL-terminated boundary strings the C ABI owns; a truncated sequence never matches.
+            if (c == 0xC2 && (bytes[i + 1] == 0x85 || bytes[i + 1] == 0xA0))
+                return true;  // U+0085 NEXT LINE, U+00A0 NO-BREAK SPACE
+            if (c == 0xE1 && bytes[i + 1] == 0x9A && bytes[i + 2] == 0x80)
+                return true;  // U+1680
+            if (c == 0xE2 && bytes[i + 1] == 0x80 &&
+                ((bytes[i + 2] >= 0x80 && bytes[i + 2] <= 0x8A) || bytes[i + 2] == 0xA8 || bytes[i + 2] == 0xA9 ||
+                 bytes[i + 2] == 0xAF))
+                return true;  // U+2000..200A, U+2028, U+2029, U+202F
+            if (c == 0xE2 && bytes[i + 1] == 0x81 && bytes[i + 2] == 0x9F)
+                return true;  // U+205F
+            if (c == 0xE3 && bytes[i + 1] == 0x80 && bytes[i + 2] == 0x80)
+                return true;  // U+3000 IDEOGRAPHIC SPACE
         }
         return false;
     }

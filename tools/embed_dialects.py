@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import argparse
 import pathlib
+import re
 import sys
 
 #: Bytes per string literal. A literal of N bytes becomes 4*N characters (`\xNN` each); 2000 keeps every chunk
@@ -71,8 +72,14 @@ def render(rows: list[tuple[str, str, bytes]]) -> str:
     ]
 
     names: list[str] = []
+    # kRows is emitted below as the row table itself; a table named e.g. rows/--- would otherwise become
+    # `const char kRows[]` and collide with `const Row kRows[]` only at C++ compile time.
+    used: set[str] = {"kRows"}
     for dialect, name, data in rows:
-        identifier = "k" + dialect.title() + "".join(part.title() for part in name.replace(".", "_").split("_"))
+        identifier = symbol_for(dialect, name)
+        if identifier in used:
+            raise SystemExit(f"embedded table identifiers collide: {identifier} for {dialect}/{name}")
+        used.add(identifier)
         names.append(identifier)
         lines.append(f"        // data/dialects/{dialect}/{name} -- {len(data)} byte(s)")
         literals = escape_literals(data)
@@ -116,6 +123,18 @@ def render(rows: list[tuple[str, str, bytes]]) -> str:
     return "\n".join(lines)
 
 
+def symbol_for(dialect: str, name: str) -> str:
+    """A valid, deterministic C++ identifier for one `<dialect>/<file>` row.
+
+    The old spelling only replaced dots/underscores, so a perfectly ordinary file such as `notes-2026.txt`
+    produced `...Notes-2026Txt` and broke compilation. Keep every non-alphanumeric run as a separator and
+    prefix with `k`, which also makes leading digits legal. The shipped file names map to the same symbols
+    as before (e.g. mandarin/License.txt -> kMandarinLicenseTxt). Collisions are rejected by render().
+    """
+    pieces = re.split(r"[^A-Za-z0-9]+", f"{dialect}_{name}")
+    return "k" + "".join(piece[:1].upper() + piece[1:] for piece in pieces if piece)
+
+
 def self_test() -> int:
     """Prove the escaping is byte-exact, including NULs, backslashes, quotes and a chunk boundary."""
     failures = 0
@@ -151,7 +170,35 @@ def self_test() -> int:
             if bytes(decoded) != case:
                 print(f"  FAIL case {index}: {len(decoded)} bytes decoded, expected {len(case)}")
                 failures += 1
-    print(f"SELF-TEST: {len(cases) - failures}/{len(cases)} case(s) round-trip byte-exactly")
+    symbol_cases = {
+        ("mandarin", "License.txt"): "kMandarinLicenseTxt",
+        ("cantonese", "user_dict.txt"): "kCantoneseUserDictTxt",
+        ("hokkien", "notes-2026.txt"): "kHokkienNotes2026Txt",
+        ("demo-upper", "phrases dict.txt"): "kDemoUpperPhrasesDictTxt",
+        ("x", "123.txt"): "kX123Txt",
+    }
+    for (dialect, name), want in symbol_cases.items():
+        got = symbol_for(dialect, name)
+        valid = re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", got) is not None
+        if got != want or not valid:
+            print(f"  FAIL symbol {dialect}/{name}: {got!r}, expected {want!r}")
+            failures += 1
+    try:
+        render([("a", "b-c.txt", b""), ("a-b", "c.txt", b"")])
+    except SystemExit:
+        pass
+    else:
+        print("  FAIL: colliding embedded identifiers were accepted")
+        failures += 1
+    try:
+        render([("rows", "---", b"")])
+    except SystemExit:
+        pass
+    else:
+        print("  FAIL: generated table identifier collided with the reserved kRows array")
+        failures += 1
+    total_cases = len(cases) + len(symbol_cases) + 2
+    print(f"SELF-TEST: {total_cases - failures}/{total_cases} case(s) passed")
     return 1 if failures else 0
 
 
@@ -174,6 +221,10 @@ def main(argv: list[str]) -> int:
     dialects = [name for name in (part.strip() for part in args.dialects.split(",")) if name]
     if args.all:
         dialects = sorted(entry.name for entry in data_dir.iterdir() if entry.is_dir())
+    else:
+        # Order is part of the generated file's determinism, and a repeated name used to emit duplicate
+        # identifiers/rows that failed only later in the C++ compiler.
+        dialects = sorted(set(dialects))
     if not dialects:
         parser.error("pass --all or --dialects")
 
@@ -182,7 +233,8 @@ def main(argv: list[str]) -> int:
         parser.error(f"nothing to embed: {data_dir} holds no files for {dialects}")
 
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(render(rows), encoding="utf-8", newline="\n")
+    with args.out.open("w", encoding="utf-8", newline="\n") as handle:
+        handle.write(render(rows))
     total = sum(len(data) for _, _, data in rows)
     print(f"embedded {len(rows)} table(s) from {len(dialects)} dialect(s), {total} byte(s) -> {args.out}")
     return 0

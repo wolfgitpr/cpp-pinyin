@@ -120,7 +120,11 @@ def main(argv: Optional[list] = None) -> int:
 
     version = version_from_cmake(ROOT / "CMakeLists.txt")
     if options.version_props_only:
-        VERSION_PROPS.write_text(render_version_props(version), encoding="utf-8", newline="\n")
+        # Path.write_text(newline=...) only exists from Python 3.10; the repository floor is 3.9 (the
+        # ordinary write path below already uses open for the same reason).
+        PROJECT.mkdir(parents=True, exist_ok=True)
+        with VERSION_PROPS.open("w", encoding="utf-8", newline="\n") as handle:
+            handle.write(render_version_props(version))
         print(f"wrote {VERSION_PROPS.relative_to(ROOT)} (version {version}, from CMakeLists.txt)")
         return 0
     if not options.native:

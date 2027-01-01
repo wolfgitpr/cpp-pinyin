@@ -62,8 +62,13 @@ def platform_tag() -> str:
     """
     explicit = os.environ.get(PLATFORM_TAG_ENV, "").strip()
     if explicit:
-        return explicit
+        return normalize_platform_tag(explicit)
     return sysconfig.get_platform().replace("-", "_").replace(".", "_")
+
+
+def normalize_platform_tag(value: str) -> str:
+    """One wheel-tag spelling for env overrides and explicit --plat-name values alike."""
+    return re.sub(r"[-.\s]+", "_", value.strip().lower())
 
 
 class BDistWheel(bdist_wheel):
@@ -79,17 +84,21 @@ class BDistWheel(bdist_wheel):
     """
 
     def finalize_options(self) -> None:
+        # Packaging is the only command that needs the root licence files staged beside setup.py. Doing
+        # it at import time made `import setup` (and test collection) write into the source tree.
+        stage_licence_files()
         super().finalize_options()
         self.root_is_pure = True
 
     def get_tag(self) -> Tuple[str, str, str]:
         super().get_tag()  # keep wheel's own validation and plumbing in the loop
-        # An explicit --plat-name WINS over the build host's tag (2026-10-20). Before this, the
-        # option was accepted by the command line and then silently ignored here: a cross-build, or a
-        # release that pins the manylinux level, got the host's sysconfig tag anyway -- with no error, and
-        # the only trace was the wheel's FILE NAME, which nobody compares against their intent.
-        if self.plat_name:
-            return ("py3", "none", self.plat_name.replace("-", "_").replace(".", "_"))
+        # super().finalize_options() fills an UNSET plat_name from the host (via bdist/build), so checking
+        # self.plat_name alone made the documented CPP_PINYIN_PLATFORM_TAG override unreachable: the first
+        # wheel in a release always looked like an explicit host choice. plat_name_supplied distinguishes
+        # a real --plat-name from that default. Precedence: explicit option > nonempty environment override
+        # > host/platform_tag(). The environment is read by platform_tag().
+        if getattr(self, "plat_name_supplied", False) and self.plat_name:
+            return ("py3", "none", normalize_platform_tag(self.plat_name))
         return ("py3", "none", platform_tag())
 
 
@@ -115,11 +124,12 @@ def long_description() -> str:
 # and the wheel it produced had no <dist-info>/LICENSE at all (measured on the first CI run, 2026-10-22, job
 # "Python wheel (linux aarch64)"). Staging copies next to setup.py fixes that without a second authority: the
 # copies are build artefacts, gitignored, and regenerated on every build.
-for _licence in ("LICENSE", "THIRD_PARTY_NOTICES.md"):
-    _source = Path(__file__).resolve().parents[1] / _licence
-    _target = Path(__file__).resolve().parent / _licence
-    if _source.is_file():
-        _target.write_bytes(_source.read_bytes())
+def stage_licence_files() -> None:
+    for licence in ("LICENSE", "THIRD_PARTY_NOTICES.md"):
+        source = Path(__file__).resolve().parents[1] / licence
+        target = Path(__file__).resolve().parent / licence
+        if source.is_file():
+            target.write_bytes(source.read_bytes())
 
 
 setup(

@@ -283,6 +283,7 @@ def check_packaging(root: Path, nupkg: Path, report: Report, rid: Optional[str] 
         # Every member of the dictionary tree, not "*.txt": selecting by extension is how a manifest with a
         # different one came to be invisible to this check while both packages really did lack it.
         dicts = [n for n in names if n.startswith(DICT_MEMBER_PREFIX)]
+        dict_payloads = {n: archive.read(n) for n in dicts}
 
     on_disk = {d.name for d in (root / "data" / "dialects").iterdir() if d.is_dir()} \
         if (root / "data" / "dialects").is_dir() else set()
@@ -400,6 +401,15 @@ def check_packaging(root: Path, nupkg: Path, report: Report, rid: Optional[str] 
             )
         else:
             report.note(f"packaged {dialect}: {len(in_package)} files match data/dialects/{dialect}")
+        # The same names are not the same dictionary: a stale or damaged payload used to pass because only
+        # the member set was compared. Compare every packaged byte with the checked-out source table.
+        for filename in sorted(on_disk & in_package):
+            member = f"{DICT_MEMBER_PREFIX}{dialect}/{filename}"
+            expected_bytes = (source / filename).read_bytes()
+            if dict_payloads.get(member) != expected_bytes:
+                report.fail(
+                    f"the packaged {dialect}/{filename} is not byte-identical to data/dialects/{dialect}/{filename}"
+                )
 
 
 def workflow_jobs(text: str) -> List[Tuple[str, str]]:
@@ -2239,7 +2249,8 @@ def self_test() -> int:
     # 4. a nupkg without the native asset must fail
     NUSPEC = "<package><metadata><id>CppPinyin</id><version>2.0.0</version></metadata></package>"
 
-    def mirror_dicts(archive: zipfile.ZipFile, *, skip_manifests: bool = False) -> None:
+    def mirror_dicts(archive: zipfile.ZipFile, *, skip_manifests: bool = False,
+                     tamper: Optional[Tuple[str, bytes]] = None) -> None:
         """Copy the sandbox tree's dialect directories into the package member for member.
 
         Writing one table per dialect would look complete and prove much less: the dictionary check is
@@ -2248,13 +2259,17 @@ def self_test() -> int:
         """
         for item in sorted((sandbox / "data" / "dialects").rglob("*")):
             if item.is_file() and not (skip_manifests and item.name == "dialect.json"):
-                archive.writestr(f"{DICT_MEMBER_PREFIX}{item.parent.name}/{item.name}", "x")
+                # Byte-identical to the source tree: the gate now compares payloads as well as names.
+                member = f"{item.parent.name}/{item.name}"
+                payload = tamper[1] if tamper is not None and tamper[0] == member else item.read_bytes()
+                archive.writestr(f"{DICT_MEMBER_PREFIX}{member}", payload)
 
     def package(name: str, *, native: Optional[str] = "libcpp-pinyin2.dll",
                 native_data: bytes = b"not really a library", dicts: bool = True,
                 skip_manifests: bool = False, libs: Sequence[str] = ("net7.0",),
                 refs: Sequence[str] = ("net7.0",), xml: bool = True,
                 notices: bool = True,
+                dict_tamper: Optional[Tuple[str, bytes]] = None,
                 assembly: str = managed_assembly_name(ROOT)) -> Path:
         """A package with the shape under test, written into the sandbox.
 
@@ -2276,7 +2291,7 @@ def self_test() -> int:
             if native is not None:
                 archive.writestr(f"runtimes/win-x64/native/{native}", native_data)
             if dicts:
-                mirror_dicts(archive, skip_manifests=skip_manifests)
+                mirror_dicts(archive, skip_manifests=skip_manifests, tamper=dict_tamper)
         return path
 
     hollow_report = sandbox_run(package("hollow.nupkg", native=None))
@@ -2285,6 +2300,11 @@ def self_test() -> int:
     # 5. a good nupkg must pass (built here, so the check is not only ever seen failing)
     good_report = sandbox_run(package("good.nupkg"))
     results.append(("a complete nupkg passes", good_report.ok))
+
+    stale_dict_report = sandbox_run(package("stale-dict.nupkg",
+                                           dict_tamper=("mandarin/word.txt", b"stale but same member name")))
+    results.append(("a nupkg whose dictionary bytes differ from the tree fails",
+                    not stale_dict_report.ok and any("not byte-identical" in f for f in stale_dict_report.failures)))
 
     # 5a. the same package without the manifests: the real 2026-10-02 regression, kept as a fixture
     nomans_report = sandbox_run(package("nomans.nupkg", skip_manifests=True))

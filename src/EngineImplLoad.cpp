@@ -1,71 +1,158 @@
-// Translation-unit split of the engine's load path.
+// Load path for the engine.
 //
-// The functions below were moved here verbatim from EngineImpl.cpp, because that file is over the AC-5
-// budget and the load path never runs in the query hot path. Same class, same rules, no interface change.
-//
-// Scope: this file STARTED as a TU split inside the engine layer, buying the line-count win only. The
-// promotion that followed is real -- the layer logic lives in src/dict/PhraseLayers.cpp, and the functions
-// here are forwarding shells that supply what belongs to the engine: its reading normalizer and error slot.
+// Loading is transactional: every candidate table is parsed and every derived structure is built in local
+// objects first. Nothing observable is moved out of, swapped into or cleared on the live engine until all
+// throwing work has succeeded. The append-only m_readings cache may gain entries before commit; existing
+// entries keep stable addresses and extra entries are unreachable until committed, so they are harmless.
+// A failed reload -- including a plugin normalizer throwing or an allocation failing -- keeps the previous
+// user layer, traditional table, phrase index and published readings byte for byte intact.
 
 #include "EngineImpl.h"
+
+#include <utility>
 
 namespace cpp_pinyin::v2
 {
     namespace
     {
-        // Same bridge as EngineImpl.cpp: the decoding rule lives in dict/PhraseIndex.h, and this
-        // keeps the moved call sites unchanged.
-        using detail::phraseKeyLength;
+        using detail::PhraseGate;
+        using detail::PreparedReading;
+
+        // Every derived phrase structure, built off to the side and committed by noexcept swaps.
+        struct PhraseIndexState {
+            std::vector<PhraseGate> gates;
+            std::vector<uint64_t> keys;
+            std::vector<const std::vector<std::u16string> *> values;
+            std::vector<const PreparedReading *> preparedCells;
+            std::vector<const PreparedReading *const *> bucketCells;
+            bool ready = false;
+            size_t checked = 0;
+        };
+
+        // Builds the direct index, the prepared-reading cells and runs the reachability self-check without
+        // touching any live member. A dictionary too large for the packed index is not an exception: it
+        // returns a not-ready state and the query path keeps using the complete hash-map fallback.
+        PhraseIndexState buildPhraseIndexState(const std::unordered_map<uint64_t, std::vector<std::u16string>> &merged,
+                                               detail::ReadingTable &readings) {
+            PhraseIndexState next;
+            // Even when the packed direct index cannot represent the dictionary and queries will use the
+            // complete hash-map fallback, every phrase reading still needs its PreparedReading entry: the
+            // fallback path is a non-inserting find(), so skipping this step made includeReading return a
+            // default empty Syllable for freshly loaded user phrases.
+            const auto prepareFallback = [&merged, &readings]()
+            {
+                for (const auto &entry : merged)
+                    for (const auto &reading : entry.second)
+                        readings.prepare(reading, ReadingSource::phrase);
+            };
+            if (!detail::buildPhraseIndex(merged, next.gates, next.keys, next.values)) {
+                prepareFallback();
+                return PhraseIndexState{};
+            }
+
+            // Structures of those same readings, bucket for bucket. One block, one allocation; values are
+            // pointers into the live unordered_map nodes, which the later member swap keeps in place.
+            size_t phraseCells = 0;
+            for (const auto *bucket : next.values)
+                phraseCells += bucket->size();
+            next.preparedCells.reserve(phraseCells);
+            next.bucketCells.assign(next.values.size(), nullptr);
+            for (size_t i = 0; i < next.values.size(); ++i) {
+                const auto &bucket = *next.values[i];
+                if (!bucket.empty())
+                    next.bucketCells[i] = next.preparedCells.data() + next.preparedCells.size();
+                for (const auto &reading : bucket)
+                    next.preparedCells.push_back(&readings.prepare(reading, ReadingSource::phrase));
+            }
+
+            // The index is a correctness-relevant filter, not a hint. Check against the local arrays before
+            // anything is published: every window-probeable key must be found, and every hit must point at
+            // the very value node the merged map owns.
+            const auto findLocal = [&next](uint64_t key, const char16_t *phrase,
+                                           size_t len) -> const std::vector<std::u16string> *
+            {
+                const PhraseGate &gate = next.gates[static_cast<uint16_t>(phrase[0])];
+                if ((gate.desc & (1u << (len - 2))) == 0)
+                    return nullptr;
+                if ((gate.secondBits & (1ull << (phrase[1] & 63))) == 0)
+                    return nullptr;
+                const uint32_t begin = gate.desc >> 16;
+                const uint32_t count = (gate.desc >> 8) & 0xFFu;
+                for (uint32_t i = begin; i < begin + count; ++i)
+                    if (next.keys[i] == key)
+                        return next.values[i];
+                return nullptr;
+            };
+            size_t checked = 0;
+            for (const auto &kv : merged) {
+                const size_t len = detail::phraseKeyLength(kv.first);
+                if (len < 2 || len > 4)
+                    continue;
+                char16_t phrase[4];
+                for (size_t i = 0; i < len; ++i)
+                    phrase[i] = static_cast<char16_t>(kv.first >> (16 * (len - 1 - i)));
+                if (findLocal(kv.first, phrase, len) != &kv.second) {
+                    prepareFallback();
+                    return PhraseIndexState{};
+                }
+                ++checked;
+            }
+            next.checked = checked;
+            next.ready = true;
+            return next;
+        }
     }  // namespace
 
+    void EngineImpl::replacePhrases(detail::PhraseLayers &candidate) {
+        // All throwing work happens here, before the first live member changes. If this throws, the
+        // caller's catch sees the old engine exactly as it was.
+        PhraseIndexState state = buildPhraseIndexState(candidate.merged, m_readings);
+
+        // noexcept commit. Swapping unordered_maps keeps element addresses stable, so both the local
+        // values[] pointers and the prepared cells still address the committed table afterwards.
+        m_phrases.builtinStart = candidate.builtinStart;
+        m_phrases.userStart = candidate.userStart;
+        m_phrases.merged.swap(candidate.merged);
+        m_phrases.user.swap(candidate.user);
+        m_phrases.gates.swap(state.gates);
+        m_phrases.keys.swap(state.keys);
+        m_phrases.values.swap(state.values);
+        m_phrases.indexReady = state.ready;
+        m_phrases.indexChecked = state.checked;
+        m_phrasePreparedCells.swap(state.preparedCells);
+        m_phraseBucketCells.swap(state.bucketCells);
+    }
+
     bool EngineImpl::loadUserDictLayer(const std::filesystem::path &path, bool clear) {
-        auto previousUser = std::move(m_phrases.user);
-        decltype(m_phrases.user) candidate;
+        // Merge into a candidate: the live user layer is copied, never moved out before the load succeeds.
+        decltype(m_phrases.user) candidateUser;
         if (!clear)
-            candidate = previousUser;
+            candidateUser = m_phrases.user;
         const auto normalize = [this](const std::u16string &pinyin)
         { return m_toneConverter.normalizeReading(pinyin); };
-        if (!detail::loadUserDictLayer(candidate, path, normalize)) {
-            m_phrases.user = std::move(previousUser);
+        if (!detail::loadUserDictLayer(candidateUser, path, normalize))
             return false;
-        }
-        m_phrases.user = std::move(candidate);
-        if (!rebuildPhrases()) {
-            m_phrases.user = std::move(previousUser);
+
+        detail::PhraseLayers candidate;
+        candidate.user = std::move(candidateUser);
+        if (!detail::rebuildPhrases(candidate, m_dictDir, [this](char16_t ch) { return toSimp(ch); }))
             return false;
-        }
+        replacePhrases(candidate);
         return true;
     }
-    bool EngineImpl::rebuildPhrases() {
-        // Forwarding shell (P2 split #2, route A). toSimp() reads m_transTable, which stays in the
-        // engine because the query hot path calls it (assemble()), so it is passed in as a callable
-        // exactly the way loadAdditionalDict takes its normalizer.
-        const bool ok = detail::rebuildPhrases(m_phrases, m_dictDir, [this](char16_t ch) { return toSimp(ch); });
-        // A failed rebuild changed nothing: the dict layer assembles the tables in a local and only
-        // swaps them in on success, so the index and the prepared readings still describe exactly
-        // what they described before. Re-deriving them here anyway is what left a failed reload with
-        // a state that two identical runs disagreed about (measured: same library, same input, the
-        // failing word moved from 银行 to 音乐 between runs).
-        if (!ok)
-            return false;
-        rebuildPhraseIndex();  // the dict layer only fills the tables; the index and its self-check stay here
-        // The phrase layer's readings are new objects after every rebuild, so their prepared structures
-        // are rebuilt too (S6). Skipped while the engine is still constructing: init() runs the pass
-        // over both layers once, after the last layer change, and m_ready is false until it does.
-        // Every later rebuild -- loadUserDict(), loadTraditionalDict() -- goes through here.
-        if (m_ready)
-            preparePhraseReadings();
-        return ok;
+
+    void EngineImpl::rebuildPhraseIndex() {
+        // init() path: the tables in m_phrases are already final. Build every derived array locally and
+        // publish only after the complete state exists, so indexReady can never expose a half-built view.
+        PhraseIndexState state = buildPhraseIndexState(m_phrases.merged, m_readings);
+        m_phrases.gates.swap(state.gates);
+        m_phrases.keys.swap(state.keys);
+        m_phrases.values.swap(state.values);
+        m_phrases.indexReady = state.ready;
+        m_phrases.indexChecked = state.checked;
+        m_phrasePreparedCells.swap(state.preparedCells);
+        m_phraseBucketCells.swap(state.bucketCells);
     }
-
-    // ---------------------------------------------------------------- load domain
-    // Moved here from EngineImpl.cpp by .tmp/split_b5.py (2026-10-20, B5): these three members are the
-    // load path's public face -- they run on load, never in the query hot path, and they belong in the
-    // TU that already owns `loadUserDictLayer` / `rebuildPhrases`. The text is byte-identical; only the
-    // `using detail::phraseKeyLength;` bridge was dropped, because this file has the same bridge at the
-    // top of its unnamed namespace (two copies of one using-declaration is legal, one is enough).
-
-    // Custom dictionaries
 
     bool EngineImpl::loadUserDict(const std::filesystem::path &path, bool clear) {
         const bool ok = loadUserDictLayer(path, clear);
@@ -78,98 +165,34 @@ namespace cpp_pinyin::v2
         return ok;
     }
 
-
-    void EngineImpl::rebuildPhraseIndex() {
-        // The bucket table and the two parallel arrays are built by the dict layer (P2 split #1):
-        // that code runs only on load, never in the query hot path, and depends on nothing from this
-        // class. The self-check below deliberately stays here -- it calls findPhrase(), which is the
-        // hot-path inline reader and must not be pulled into the dict layer (AC-3).
-        std::vector<detail::PhraseGate> gates;
-        std::vector<uint64_t> keys;
-        std::vector<const std::vector<std::u16string> *> values;
-        if (!detail::buildPhraseIndex(m_phrases.merged, gates, keys, values)) {
-            m_phrases.gates.clear();
-            m_phrases.keys.clear();
-            m_phrases.values.clear();
-            m_phrasePreparedCells.clear();
-            m_phraseBucketCells.clear();
-            m_phrases.indexReady = false;
-            m_phrases.indexChecked = 0;
-            return;
-        }
-        m_phrases.gates.swap(gates);
-        m_phrases.keys.swap(keys);
-        m_phrases.values.swap(values);
-        m_phrases.indexReady = true;
-
-        // The structures of those same readings, bucket for bucket (S7). Built here rather than in
-        // the dict layer because `PreparedReading` belongs to the tone layer, and built in this
-        // order -- `m_phrases.values` walks the index, `m_readings.prepare` is a hash table -- so the
-        // cell array can be addressed by the very index that found the readings. One block, one
-        // allocation; the prepare() calls are the same ones preparePhraseReadings() makes, and
-        // prepare() dedupes, so a reading reachable through two layers is still one structure.
-        m_phrasePreparedCells.clear();
-        m_phraseBucketCells.assign(m_phrases.values.size(), nullptr);
-        // Reserved first: the array must not move while a bucket's start pointer is taken, or every
-        // pointer already stored would dangle (and the rows would read freed memory).
-        size_t phraseCells = 0;
-        for (const auto *bucket : m_phrases.values)
-            phraseCells += bucket->size();
-        m_phrasePreparedCells.reserve(phraseCells);
-        for (size_t i = 0; i < m_phrases.values.size(); ++i) {
-            const auto &readings = *m_phrases.values[i];
-            if (!readings.empty())
-                m_phraseBucketCells[i] = m_phrasePreparedCells.data() + m_phrasePreparedCells.size();
-            for (const auto &reading : readings)
-                m_phrasePreparedCells.push_back(&m_readings.prepare(reading, ReadingSource::phrase));
-        }
-
-        // Self-check (the index is a correctness-relevant filter, not a hint): every key the
-        // window can probe must be found through the index, and findPhrase must never report
-        // a hit the dictionary does not have. The first half catches a wrong bucket/offset,
-        // the second half a stale or misplaced value pointer.
-        size_t checked = 0;
-        for (const auto &kv : m_phrases.merged) {
-            const size_t len = phraseKeyLength(kv.first);
-            if (len < 2 || len > 4)
-                continue;
-            char16_t phrase[4];
-            for (size_t i = 0; i < len; ++i)
-                phrase[i] = static_cast<char16_t>(kv.first >> (16 * (len - 1 - i)));
-            if (findPhrase(kv.first, phrase, len) != &kv.second) {
-                m_phrases.gates.clear();
-                m_phrases.keys.clear();
-                m_phrases.values.clear();
-                m_phrasePreparedCells.clear();
-                m_phraseBucketCells.clear();
-                m_phrases.indexReady = false;
-                m_phrases.indexChecked = 0;
-                return;
-            }
-            checked++;
-        }
-        m_phrases.indexChecked = checked;
-    }
-
-
     bool EngineImpl::loadTraditionalDict(const std::filesystem::path &path, bool clear) {
+        // Parse into a copy. The live conversion table is not touched until the new phrase world built
+        // against it is ready too; a thrown rebuild therefore cannot leave the two out of step.
         decltype(m_transTable) loaded = m_transTable;
         if (clear)
             loaded.fill(0);
-        const bool ok = loadDict(path, loaded);
-        if (!ok) {
+        if (!loadDict(path, loaded)) {
             if (m_ready || m_lastError.empty())
                 m_lastError = "failed to load traditional dict: " + path.string();
             return false;
         }
-        auto previousTable = m_transTable;
-        m_transTable = std::move(loaded);
-        if (!rebuildPhrases()) {
-            m_transTable = std::move(previousTable);
+
+        detail::PhraseLayers candidate;
+        candidate.user = m_phrases.user;
+        const auto toSimpCandidate = [&loaded](char16_t ch)
+        {
+            const char16_t mapped = loaded[static_cast<uint16_t>(ch)];
+            return mapped != 0 ? mapped : ch;
+        };
+        if (!detail::rebuildPhrases(candidate, m_dictDir, toSimpCandidate)) {
             if (m_ready || m_lastError.empty())
                 m_lastError = "failed to rebuild phrases after loading traditional dict: " + path.string();
             return false;
         }
+
+        // Both commits are noexcept: phrase tables first, then the plain array they were built against.
+        replacePhrases(candidate);
+        m_transTable = std::move(loaded);
         if (m_ready)
             m_lastError.clear();
         return true;

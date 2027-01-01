@@ -67,7 +67,10 @@ int32_t cppp2_render_syllable(const cppp2_engine *engine, const cppp2_syllable *
         const cpp_pinyin::v2::EngineConfig cfg = config_of(opts);
         // Notation and converter come from the engine; the structure carries no dialect.
         const cpp_pinyin::v2::Dialect &dialect = engine->engine.dialect();
-        const cpp_pinyin::v2::detail::ToneNotation notation = cpp_pinyin::v2::detail::notationOf(dialect.tone);
+        // Use the same codec the engine resolved from its tables (identity + tone-marked plugins need this).
+        // Re-deriving it from the converter alone split tone-marked readings as trailing-digit jyutping.
+        const auto notation =
+            static_cast<cpp_pinyin::v2::detail::ToneNotation>(cpp_pinyin::v2::detail::toneNotationForC(engine->engine));
 
         cpp_pinyin::v2::Syllable data;
         data.initial = syllable->initial;
@@ -103,10 +106,12 @@ int32_t cppp2_render_syllable(const cppp2_engine *engine, const cppp2_syllable *
 
 int32_t cppp2_readings(const cppp2_engine *engine, const char *hanzi, const cppp2_query_opts *opts,
                        char ***out_readings, size_t *out_count) {
+    if (out_readings != nullptr)
+        *out_readings = nullptr;
+    if (out_count != nullptr)
+        *out_count = 0;
     if (out_readings == nullptr || out_count == nullptr)
         return CPPP2_ERR_INVALID_ARG;
-    *out_readings = nullptr;
-    *out_count = 0;
     if (engine == nullptr || hanzi == nullptr)
         return CPPP2_ERR_INVALID_ARG;
     try {

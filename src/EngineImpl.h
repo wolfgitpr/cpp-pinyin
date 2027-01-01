@@ -36,6 +36,9 @@ namespace cpp_pinyin::v2
         EngineImpl &operator=(EngineImpl &&) noexcept = default;
 
         bool isReady() const noexcept;
+        /// Resolved table-reading codec used by PreparedReading/structured results. The C renderer asks the
+        /// engine instead of re-deriving it from the converter type (which misclassified identity plugins).
+        [[nodiscard]] detail::ToneNotation notation() const noexcept { return m_notation; }
 
         /// Empty when ready; otherwise names the failing dictionary path or reason.
         [[nodiscard]] const std::string &lastError() const noexcept { return m_lastError; }
@@ -72,13 +75,17 @@ namespace cpp_pinyin::v2
         std::vector<const detail::PreparedReading *> m_wordPreparedCells;
         std::vector<const detail::PreparedReading *const *> m_wordBucketCells;
 
-        /// Prepared structures parallel to m_phrases.values, rebuilt by rebuildPhraseIndex().
+        /// Prepared structures parallel to m_phrases.values. replacePhrases() swaps them for a committed
+        /// runtime reload; rebuildPhraseIndex() builds them during init(). The hash-index fallback still
+        /// prepares every phrase reading even though these indexed cell arrays stay empty.
         std::vector<const detail::PreparedReading *> m_phrasePreparedCells;
         std::vector<const detail::PreparedReading *const *> m_phraseBucketCells;
 
         std::filesystem::path m_dictDir;
         ToneConverter m_toneConverter;
-        /// Table notation, resolved once from the converter.
+        /// Table notation. toneConverter's normalization probe is the starting answer; init() may refine an
+        /// identity-normalized dialect to toneMarked when its loaded word table actually contains tone
+        /// diacritics. Resolved once before any reading is prepared; the C renderer reads this same value.
         detail::ToneNotation m_notation = detail::ToneNotation::toneMarked;
         /// Distinct readings' prepared structures, built at load; only consulted when structured readings are
         /// requested. The query hot path renders stored spellings directly (see applyTone).
@@ -95,10 +102,12 @@ namespace cpp_pinyin::v2
         /// Loads into the USER layer only, then re-merges both layers.
         bool loadUserDictLayer(const std::filesystem::path &path, bool clear);
 
-        /// Re-merges the user layer over a fresh built-in phrase layer.
-        bool rebuildPhrases();
+        /// Builds and commits every derived phrase structure for a completed candidate. All throwing work
+        /// happens before the first observable phrase member changes; only the append-only m_readings cache
+        /// may grow first (extra entries are harmless). The visible commit itself is noexcept. Load-path only.
+        void replacePhrases(detail::PhraseLayers &candidate);
 
-        /// Rebuilds the derived phrase index from m_phrases.merged and verifies reachability. Load-path only.
+        /// Rebuilds the derived phrase index from m_phrases.merged and verifies reachability. init() only.
         void rebuildPhraseIndex();
 
         /// Exact phrase lookup through the direct index: the length bit rejects

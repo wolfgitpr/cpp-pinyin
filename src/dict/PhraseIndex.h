@@ -20,8 +20,8 @@ namespace cpp_pinyin::v2
     {
         // Number of the highest non-empty 16-bit group of a phrase key (1..4), i.e. the key
         // length, or 0 when the key is zero. Keys are built by encodePhrasesKey(), which shifts in
-        // one non-zero char16 per character, and the loaders feed it the raw key text, so the
-        // number of non-empty groups is exactly the number of characters.
+        // one char16 per character, and the loaders admit only 1..4 non-empty code units, so the
+        // highest non-empty group is exactly the stored length. Longer rows never reach the encoder.
         inline size_t phraseKeyLength(uint64_t key) {
             size_t len = 0;
             for (size_t group = 1; group <= 4; group++) {

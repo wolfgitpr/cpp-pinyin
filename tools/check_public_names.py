@@ -367,23 +367,23 @@ def append_to_fixture(base: Path, addition: str) -> None:
     lines = path.read_text(encoding="utf-8").splitlines()
     close = max(index for index, line in enumerate(lines) if line.strip() == "}")
     lines.insert(close, addition.rstrip("\n"))
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="")
+    path.write_bytes(("\n".join(lines) + "\n").encode("utf-8"))
 
 
 def add_generation(base: Path, major: int, body: str, names: str) -> None:
     """Add a second generation directory with its own frozen list (for the pairing controls)."""
     directory = base / "include" / f"cpp-pinyin{major}" / "core"
     directory.mkdir(parents=True, exist_ok=True)
-    (directory / "Types.h").write_text(body, encoding="utf-8", newline="")
-    (base / list_rel(major)).write_text("# frozen\n" + names, encoding="utf-8", newline="")
+    (directory / "Types.h").write_bytes((body).encode("utf-8"))
+    (base / list_rel(major)).write_bytes(("# frozen\n" + names).encode("utf-8"))
 
 
 def build_fixture(base: Path, names: str) -> None:
     directory = base / "include" / "cpp-pinyin2" / "core"
     directory.mkdir(parents=True, exist_ok=True)
-    (directory / "Types.h").write_text(GOOD_HEADER, encoding="utf-8", newline="")
+    (directory / "Types.h").write_bytes((GOOD_HEADER).encode("utf-8"))
     (base / "tests" / "abi").mkdir(parents=True, exist_ok=True)
-    (base / list_rel(2)).write_text("# frozen\n" + names, encoding="utf-8", newline="")
+    (base / list_rel(2)).write_bytes(("# frozen\n" + names).encode("utf-8"))
     for other in ("cpp-pinyin3",):
         path = base / "include" / other
         if path.is_dir():
@@ -473,7 +473,7 @@ def self_test() -> int:
                                     expected + "Gone\n"),
              "generation 3: Gone is frozen but is not declared"),
             ("a frozen list without a generation token",
-             lambda: (base / LEGACY_LIST_REL).write_text(expected, encoding="utf-8", newline=""),
+             lambda: (base / LEGACY_LIST_REL).write_bytes((expected).encode("utf-8")),
              "has no generation token in its name"),
         ]
 
@@ -483,8 +483,7 @@ def self_test() -> int:
 
         # A byte-order mark on the list's first line must be read as a BOM, not as a name.
         list_path = base / list_rel(2)
-        list_path.write_text("\ufeff" + list_path.read_text(encoding="utf-8-sig"),
-                             encoding="utf-8", newline="")
+        list_path.write_bytes(("\ufeff" + list_path.read_text(encoding="utf-8-sig")).encode("utf-8"))
         findings = check(base)
         report_case("a BOM on the frozen list is tolerated", not findings, f"findings={findings}")
 

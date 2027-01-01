@@ -67,9 +67,9 @@ namespace cpp_pinyin::v2
                 for (const auto &kv : phrases.user) {
                     const size_t len = phraseKeyLength(kv.first);
                     if (len < 2)
-                        continue;  // kAttempts only probes lengths 2..4. Keys longer than 4 characters were
-                                   // already truncated to their LAST 4 by encodePhrasesKey, so
-                                   // phraseKeyLength never reports more than 4 -- there is no "len > 4" case.
+                        continue;  // kAttempts only probes lengths 2..4. The loaders reject or skip keys
+                                   // longer than four UTF-16 units before encodePhrasesKey, so no truncated
+                                   // alias reaches this map and phraseKeyLength never exceeds four.
                     std::u16string key(len, u'\0');
                     bool changed = false;
                     for (size_t i = 0; i < len; ++i) {

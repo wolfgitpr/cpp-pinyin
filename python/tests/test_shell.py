@@ -573,6 +573,34 @@ def test_user_dict_of_skipped_lines_is_refused(mandarin, tmp_path):
         mandarin.load_user_dict(prose)
 
 
+@pytest.mark.parametrize("body", ["你好:\n", "你好:   \n", "你好:\t\n", "你好:\n说明文字\n"])
+def test_user_dict_entries_without_a_reading_are_not_counted(mandarin, tmp_path, body):
+    # The native splitLine trims the whole line, sees an empty value and skips the row. The Python precheck
+    # only looked for a colon, counted that row as an entry, and let a file with zero useful rows return
+    # success without loading anything.
+    bad = tmp_path / "empty_reading.txt"
+    bad.write_text(body, encoding="utf-8")
+    with pytest.raises(ValueError, match="no .key:value. entries"):
+        mandarin.load_user_dict(bad)
+
+
+def test_user_dict_with_first_line_bom_accepts_a_four_character_key(mandarin, tmp_path):
+    # Native splitLine strips the UTF-8 signature. Counting U+FEFF as part of the key made the Python
+    # pre-check reject a valid four-character entry as five UTF-16 units.
+    path = tmp_path / "bom-four.txt"
+    path.write_bytes("\ufeff一二三四:yi1 er2 san1 si4\n".encode("utf-8"))
+    mandarin.load_user_dict(path, clear_existing=False)
+
+
+@pytest.mark.parametrize("tail", ["\u3000", "\x0b"])
+def test_user_dict_precheck_trims_only_ascii_whitespace_like_native(mandarin, tmp_path, tail):
+    # Python's no-argument strip() removed U+3000/VT and called the value empty; native splitLine only
+    # trims ASCII space/tab/CR/LF and sees a nonempty value. The shell must not raise "no entries" here.
+    path = tmp_path / "ascii-trim.txt"
+    path.write_bytes(("你:" + tail + "\n").encode("utf-8"))
+    mandarin.load_user_dict(path, clear_existing=False)
+
+
 def test_user_dict_key_longer_than_four_is_refused(mandarin, tmp_path):
     bad = tmp_path / "longkey.txt"
     bad.write_text("一二三四五:yi1 er4 san1 si4 wu3\n", encoding="utf-8")

@@ -24,8 +24,17 @@ namespace cpp_pinyin::v2
     // the embedded tables when the build has them. A non-regular path yields a failed stream.
     static std::unique_ptr<std::istream> openFile(const std::filesystem::path &dict_dir) {
         std::error_code ec;
-        if (std::filesystem::exists(dict_dir, ec)) {
-            if (!std::filesystem::is_regular_file(dict_dir, ec)) {
+        const std::filesystem::file_status status = std::filesystem::status(dict_dir, ec);
+        const bool absent = ec == std::errc::no_such_file_or_directory || ec == std::errc::not_a_directory;
+        if (ec && !absent) {
+            // A metadata error (permission denied, I/O failure) is not "absent": never let an embedded
+            // fallback hide an unreadable real path. A failed stream lets the caller report Load.
+            auto failed = std::make_unique<std::ifstream>();
+            failed->setstate(std::ios::failbit);
+            return failed;
+        }
+        if (std::filesystem::exists(status)) {
+            if (!std::filesystem::is_regular_file(status)) {
                 auto failed = std::make_unique<std::ifstream>();
                 failed->setstate(std::ios::failbit);
                 return failed;
@@ -36,6 +45,10 @@ namespace cpp_pinyin::v2
         if (embedded.data != nullptr)
             return std::make_unique<std::istringstream>(std::string(embedded.data, embedded.size));
         return std::make_unique<std::ifstream>(dict_dir);
+    }
+
+    bool hasEmbeddedTable(const std::filesystem::path &requested) {
+        return detail::findEmbeddedTable(requested).data != nullptr;
     }
 
     // Split line into key/value by separator, skipping leading/trailing whitespace.
@@ -58,6 +71,15 @@ namespace cpp_pinyin::v2
         return !key.empty() && (allowEmptyValue || !value.empty());
     }
 
+    // A UTF-8 BOM is a file signature, not part of the first key. Only the very beginning is stripped:
+    // U+FEFF elsewhere in a row is ordinary data. Without this, Notepad-saved user tables loaded with a
+    // successful status while their first row was indexed under a key beginning with U+FEFF and never hit.
+    static void stripUtf8BomFirstLine(std::string &line) {
+        if (line.size() >= 3 && static_cast<unsigned char>(line[0]) == 0xEF &&
+            static_cast<unsigned char>(line[1]) == 0xBB && static_cast<unsigned char>(line[2]) == 0xBF)
+            line.erase(0, 3);
+    }
+
     template <typename InsertFunc>
     static bool processFileGeneric(std::istream &file, const char &sep1, InsertFunc insertFunc,
                                    bool allowEmptyValue = false) {
@@ -68,7 +90,12 @@ namespace cpp_pinyin::v2
         std::string line, key, value;
         size_t parsed = 0;
         size_t skippedNonBlank = 0;
+        bool firstLine = true;
         while (std::getline(file, line)) {
+            if (firstLine) {
+                stripUtf8BomFirstLine(line);
+                firstLine = false;
+            }
             if (splitLine(line, sep1, key, value, allowEmptyValue)) {
                 insertFunc(key, value);
                 parsed++;
@@ -174,9 +201,22 @@ namespace cpp_pinyin::v2
         size_t parsed = 0;
         // Phrase tables reject malformed non-blank rows and empty readings just like processFileGeneric.
         size_t skippedNonBlank = 0;
+        bool firstLine = true;
         while (std::getline(*file, line)) {
+            if (firstLine) {
+                stripUtf8BomFirstLine(line);
+                firstLine = false;
+            }
             if (splitLine(line, sep1, key, value)) {
                 const auto u16key = toU16(key);
+                // encodePhrasesKey packs at most four UTF-16 code units. Feeding a longer key to it shifts the
+                // leading units out, so two different spellings alias and a built-in four-character entry can
+                // be overwritten with a row the window can never accept. A required generated table carrying
+                // such a row is malformed, not silently truncated.
+                if (u16key.empty() || u16key.size() > 4) {
+                    skippedNonBlank++;
+                    continue;
+                }
                 std::vector<std::u16string> u8strlist;
                 for (const auto &str : split(value, sep2)) {
                     if (!str.empty())
@@ -207,9 +247,19 @@ namespace cpp_pinyin::v2
         }
 
         std::string line, key, value;
+        bool firstLine = true;
         while (std::getline(*file, line)) {
+            if (firstLine) {
+                stripUtf8BomFirstLine(line);
+                firstLine = false;
+            }
             if (splitLine(line, sep1, key, value)) {
                 const auto u16key = toU16(key);
+                // User layers are deliberately lenient about content (bad rows are skipped). They must still
+                // not be truncated into a DIFFERENT key: a >4-unit key can never be probed by the window and
+                // could overwrite an unrelated built-in phrase. Skip the row, keep parsing the rest.
+                if (u16key.size() > 4)
+                    continue;
                 std::vector<std::u16string> u8strlist;
                 for (const auto &str : split(value, sep2)) {
                     if (!str.empty())

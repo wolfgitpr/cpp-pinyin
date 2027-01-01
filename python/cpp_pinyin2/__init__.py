@@ -252,17 +252,21 @@ def _check_dict_file(path: Path) -> None:
     * the loader behind ``cppp2_load_user_dict`` returns success unconditionally
       (``src/dict/DictUtil.cpp``, the end of ``loadUserDictLayer``), so a file that parses to zero
       entries loads "fine";
-    * a key longer than :data:`MAX_USER_DICT_KEY` is silently truncated by
-      ``encodePhrasesKey``.
+    * a key longer than :data:`MAX_USER_DICT_KEY` cannot be indexed by the native loader and is
+      silently skipped there.
 
-    Lines without ``:`` are skipped here as well, matching ``splitLine`` in
-    ``src/dict/DictUtil.cpp``, which ignores them rather than failing: a stray line is not
-    evidence of a malformed file.
+    For the user-table path, lines without a value are skipped here as well, matching the lenient
+    native loader. The traditional-table path is stricter in the library and eventually raises
+    ``DictionaryError`` for malformed nonblank rows; this pre-check only catches empty/useless files
+    and overlong keys before crossing the boundary. Trimming is ASCII-only like ``splitLine``, and a
+    UTF-8 BOM is a signature on the first line rather than part of its key.
     """
     entries = 0
     with path.open("r", encoding="utf-8") as handle:
         for lineno, line in enumerate(handle, 1):
-            stripped = line.strip()
+            if lineno == 1 and line.startswith("\ufeff"):
+                line = line[1:]
+            stripped = line.strip(" \t\r\n")
             if not stripped:
                 continue
             separator = stripped.find(":")
@@ -276,6 +280,11 @@ def _check_dict_file(path: Path) -> None:
                     f"MAX_USER_DICT_KEY ({MAX_USER_DICT_KEY}); the library would truncate it "
                     f"to the last {MAX_USER_DICT_KEY} code units and index the wrong key"
                 )
+            # The native splitLine rejects an empty value (the whole line is trimmed first), and
+            # loadAdditionalDict then skips the row. Counting "key:" here made a file whose only row has
+            # no reading pass the zero-useful-entries guard and return success without loading anything.
+            if not stripped[separator + 1 :]:
+                continue
             entries += 1
     if entries == 0:
         raise ValueError(

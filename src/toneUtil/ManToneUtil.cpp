@@ -147,46 +147,67 @@ namespace cpp_pinyin::v2
     }
 
     static std::u16string toneToTone(const std::u16string &tone2) {
-        // Replace "ü" with "v" and drop any 5 or 0
-        std::u16string string;
-        string.reserve(tone2.size());
-        for (const char16_t c : tone2) {
-            if (c != u'5' && c != u'0')
-                string += (c == u'ü') ? u'v' : c;
-        }
-
         std::u16string result;
-        result.reserve(string.size());
-
+        result.reserve(tone2.size());
         size_t pos = 0;
-        while (pos < string.size()) {
-            const char16_t &currentChar = string[pos];
-            if (isPhoneticSymbol(currentChar)) {
-                if (pos + 1 < string.size() && isToneNumber(string[pos + 1])) {
-                    const char16_t mapped = lookupPhoneticSymbol(currentChar, string[pos + 1]);
+        while (pos < tone2.size()) {
+            const char16_t currentChar = tone2[pos];
+            if (currentChar == u'5' || currentChar == u'0') {
+                ++pos;
+                continue;
+            }
+            // The tone table has no precomposed vowel for the standalone nasal syllables. Reverse the
+            // same entries ManTone's lookupTone knows: n2/n3/n4 -> ń/ň/ǹ, m2/m4 -> ḿ/m̀. Without this
+            // "n4" reached storage as a literal digit and TONE3 then appended a second tone ("n45").
+            if (pos + 1 < tone2.size() && tone2[pos + 1] >= u'1' && tone2[pos + 1] <= u'4') {
+                const char16_t digit = tone2[pos + 1];
+                char16_t nasal = 0;
+                if (currentChar == u'n' && digit == u'2')
+                    nasal = 0x0144;  // ń
+                else if (currentChar == u'n' && digit == u'3')
+                    nasal = 0x0148;  // ň
+                else if (currentChar == u'n' && digit == u'4')
+                    nasal = 0x01F9;  // ǹ
+                else if (currentChar == u'm' && digit == u'2')
+                    nasal = 0x1E3F;  // ḿ
+                if (currentChar == u'm' && digit == u'1') {
+                    // Unicode has no precomposed m with macron; pypinyin stores the real combining sequence.
+                    result += u"m\u0304";
+                    pos += 2;
+                    continue;
+                }
+                if (currentChar == u'm' && digit == u'4') {
+                    result += u"m\u0300";
+                    pos += 2;
+                    continue;
+                }
+                if (nasal != 0) {
+                    result += nasal;
+                    pos += 2;
+                    continue;
+                }
+            }
+            // ü carrying the tone becomes its precomposed marked form (ǖ/ǘ/ǚ/ǜ). An unmarked v or ü,
+            // including the ü of lüè where the mark sits on e, is restored to the internal ü spelling
+            // instead of being irreversibly folded to ASCII v. Folding it used to make a user-dictionary
+            // "lüe4" diverge from the built-in "lüè" whenever vToU asked for ü output.
+            const char16_t lookup = currentChar == u'ü' ? u'v' : currentChar;
+            if (isPhoneticSymbol(lookup)) {
+                if (pos + 1 < tone2.size() && isToneNumber(tone2[pos + 1])) {
+                    const char16_t mapped = lookupPhoneticSymbol(lookup, tone2[pos + 1]);
                     if (mapped != 0) {
                         result += mapped;
                         pos += 2;
-                    } else {
-                        result += currentChar;
-                        pos++;
+                        continue;
                     }
-                } else {
-                    result += currentChar;
-                    pos++;
                 }
-            } else {
-                result += currentChar;
-                pos++;
+                result += (lookup == u'v') ? u'ü' : lookup;
+                ++pos;
+                continue;
             }
+            result += currentChar;
+            ++pos;
         }
-
-        // Replace any remaining ü with v
-        for (char16_t &c : result) {
-            if (c == u'ü')
-                c = u'v';
-        }
-
         return result;
     }
 
@@ -218,6 +239,19 @@ namespace cpp_pinyin::v2
         const auto tone2 = tone3ToTone2(pinyin);
         return toneToTone(tone2);
     }
+
+    std::u16string placeNeutralTone2Five(const std::u16string &toneless) {
+        if (toneless.empty())
+            return {};
+        int at = rightMarkIndex(toneless);
+        if (at < 0)
+            at = static_cast<int>(toneless.size()) - 1;
+        std::u16string result = toneless;
+        result.insert(result.begin() + at + 1, u'5');
+        return result;
+    }
+
+    std::u16string tone2DigitsAfterVowel(const std::u16string &pinyin) { return tone3ToTone2(pinyin); }
 
 
 }  // namespace cpp_pinyin::v2

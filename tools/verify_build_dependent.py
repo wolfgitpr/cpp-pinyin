@@ -168,11 +168,10 @@ def probe_one(name: str, generation: int, same: int, includes: list[str], scratc
     last = ""
     for kind, operands in forms:
         source = scratch / f"probe_{kind}_{name}.cpp"
-        source.write_text(
-            preamble
+        source.write_bytes((preamble
             + "#include <type_traits>\n"
             + f"static_assert(!std::is_same_v<{operands}>);\n"
-            + "int main() { return 0; }\n", encoding="utf-8", newline="")
+            + "int main() { return 0; }\n").encode("utf-8"))
         completed = subprocess.run(["g++", "-std=c++17", *includes, "-fsyntax-only", str(source)],
                                    cwd=str(workdir), capture_output=True, text=True,
                                    encoding="utf-8", errors="replace", timeout=600)
@@ -183,10 +182,9 @@ def probe_one(name: str, generation: int, same: int, includes: list[str], scratc
         if "static assertion failed" in output:
             return "SAME", kind
     source = scratch / f"probe_declared_{name}.cpp"
-    source.write_text(
-        preamble
+    source.write_bytes((preamble
         + f"int main() {{ (void)&cpp_pinyin::v{generation}::{name}; (void)&cpp_pinyin::v{same}::{name};"
-          " return 0; }\n", encoding="utf-8", newline="")
+          " return 0; }\n").encode("utf-8"))
     completed = subprocess.run(["g++", "-std=c++17", *includes, "-fsyntax-only", str(source)],
                                cwd=str(workdir), capture_output=True, text=True,
                                encoding="utf-8", errors="replace", timeout=600)
@@ -275,8 +273,8 @@ def root_name_refusal(root: Path, build: Path, authorised: bool) -> int:
     scratch = build / "probes-root"
     scratch.mkdir(parents=True, exist_ok=True)
     bad, good = scratch / "root_bad.cpp", scratch / "root_good.cpp"
-    bad.write_text(bad_src, encoding="utf-8", newline="")
-    good.write_text(good_src, encoding="utf-8", newline="")
+    bad.write_bytes((bad_src).encode("utf-8"))
+    good.write_bytes((good_src).encode("utf-8"))
 
     def compile_one(path: Path) -> tuple[int, str]:
         completed = subprocess.run(["g++", "-std=c++17", f"-I{good_include}", "-fsyntax-only", str(path)],

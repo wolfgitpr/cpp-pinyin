@@ -81,6 +81,9 @@ namespace cpp_pinyin::v2
         ToneNotation notationOf(const ToneConverter &converter) {
             // "zhi4" is the shape every external Mandarin table writes and every stored Mandarin
             // reading has already left behind (ManTone::normalizeReading's own documented example).
+            // Identity normalization is only the initial answer for CanTone-style trailing-digit tables;
+            // EngineImpl::init refines it from the loaded word table when a custom dialect keeps the
+            // default identity normalizer but stores tone-marked readings (the demo plugin's shape).
             return converter.normalizeReading(u"zhi4") == u"zhi4" ? ToneNotation::trailingDigit
                                                                   : ToneNotation::toneMarked;
         }
@@ -207,9 +210,13 @@ namespace cpp_pinyin::v2
                 return it->second;
 
             PreparedReading prepared = prepareReading(stored, m_notation, source);
-            if (prepared.rebuilt)
+            const bool rebuilt = prepared.rebuilt;
+            const auto inserted = m_entries.emplace(std::move(key), std::move(prepared));
+            // Count only after the insertion succeeded. Incrementing first left m_rebuilt too high when
+            // emplace threw bad_alloc, and notRebuiltCount() (size - m_rebuilt) could then underflow.
+            if (inserted.second && rebuilt)
                 ++m_rebuilt;
-            return m_entries.emplace(std::move(key), std::move(prepared)).first->second;
+            return inserted.first->second;
         }
 
         const PreparedReading *ReadingTable::find(const std::u16string &stored, ReadingSource source) const {

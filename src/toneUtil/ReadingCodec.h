@@ -22,8 +22,10 @@ namespace cpp_pinyin::v2
 {
     namespace detail
     {
-        /// How a dialect writes a tone on its table surface. The producer has to be told, because the two
-        /// built-in dialects disagree and the engine's core carries no dialect branch. Use `notationOf()`.
+        /// How a dialect writes a tone on its table surface. The built-in dialects disagree; third-party
+        /// dialects may use either notation with an identity normalizer. `notationOf()` gives the initial
+        /// answer from the converter, and EngineImpl::init() refines identity-normalized dialects from the
+        /// loaded word table. `cppp2_render_syllable` reads the same resolved value from its engine.
         ///
         /// Mandarin: a diacritic on a vowel; no diacritic means 轻声. `markNeutralAs5` is a *rendering*
         /// option and deliberately not an input here: `de` and `de5` are two different table entries and
@@ -35,11 +37,11 @@ namespace cpp_pinyin::v2
             trailingDigit
         };
 
-        /// The notation a dialect's tables are written in, read from the one documented property that
-        /// separates the two built-ins: `ToneConverter::normalizeReading()` rewrites an external tone3
-        /// reading into the form the dialect *stores*. A converter that rewrites `"zhi4"` stores
-        /// tone-marked readings; the identity map stores the reading as the table wrote it. Answered once
-        /// at construction, never in the query path.
+        /// Initial notation inferred from `ToneConverter::normalizeReading()`: a converter that rewrites
+        /// `"zhi4"` stores tone-marked readings; the identity map starts as trailingDigit (Cantonese).
+        /// Identity alone cannot distinguish a tone-marked third-party table, so EngineImpl::init() scans the
+        /// loaded word table for a genuine tone diacritic and may switch to toneMarked before preparing any
+        /// reading. Never called in the query path.
         [[nodiscard]] ToneNotation notationOf(const ToneConverter &converter);
 
         /// The table surface of one reading, split into the 2.0 face's structure (the S5 producer).

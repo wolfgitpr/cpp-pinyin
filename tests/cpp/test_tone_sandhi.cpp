@@ -208,3 +208,18 @@ TEST_CASE("Tone sandhi: 只改 reading，不动其它字段；非 TONE3 风格�
     CHECK(cpp_pinyin::v2::applyMandarinToneSandhi(asFinals) == 1);
     CHECK(readingsOf(asFinals) == "i2 ao3");
 }
+
+TEST_CASE("Tone sandhi: the C++ in-place free function is explicitly single-pass",
+          "[sandhi][mandarin][contract][repeat]") {
+    using namespace cpp_pinyin::v2;
+    Engine man = cpp_test::mandarin();
+    Result once = queryTone3(man, u8"一不是");
+    CHECK(readingsOf(once) == "yi1 bu4 shi4");
+    CHECK(applyMandarinToneSandhi(once) == 2);
+    CHECK(readingsOf(once) == "yi2 bu2 shi4");
+    // Unlike the C live-result entry, this free function has no owner baseline to return to. The public
+    // contract says so and this pins the second pass instead of leaving the behavior implicit.
+    CHECK(applyMandarinToneSandhi(once) == 1);
+    CHECK(readingsOf(once) == "yi4 bu2 shi4");
+    // The C ABI's owner-backed behavior is pinned in tests/cpp/test_c_api.cpp: there it stays idempotent.
+}

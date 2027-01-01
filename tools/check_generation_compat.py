@@ -104,10 +104,9 @@ def compare(root: Path, allow_single: bool = False) -> list[str]:
 
 def write_generation(root: Path, generation: int, names: list[str], removed: list[str] | None = None) -> None:
     (root / "tests" / "abi").mkdir(parents=True, exist_ok=True)
-    list_path(root, generation).write_text("# frozen v%d\n" % generation + "\n".join(names) + "\n",
-                                           encoding="utf-8", newline="")
+    list_path(root, generation).write_bytes(("# frozen v%d\n" % generation + "\n".join(names) + "\n").encode("utf-8"))
     if removed is not None:
-        removals_path(root, generation).write_text("\n".join(removed) + "\n", encoding="utf-8", newline="")
+        removals_path(root, generation).write_bytes(("\n".join(removed) + "\n").encode("utf-8"))
 
 
 def self_test(tmp: Path) -> int:

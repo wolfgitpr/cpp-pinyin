@@ -1088,3 +1088,208 @@ TEST_CASE("C ABI: dict_dir_candidate and the C++ face answer the same thing", "[
     // A cached process-wide value: asking twice cannot change the answer.
     CHECK(cpp_pinyin::v2::dictDirCandidate() == fromCpp);
 }
+
+TEST_CASE("C ABI: tone sandhi is idempotent even when a following 不 was itself changed", "[c_api][sandhi][repeat]") {
+    cppp2_error err{};
+    cppp2_engine *h = cppp2_open(nullptr, "mandarin", dictRoot().string().c_str(), &err);
+    REQUIRE(err.code == CPPP2_OK);
+    REQUIRE(h != nullptr);
+
+    cpp_pinyin::v2::EngineConfig cfg;
+    cfg.style = cpp_pinyin::v2::MandarinStyle::TONE3;
+    const cppp2_query_opts o = optsOf(cfg);
+    cppp2_result *r = nullptr;
+    REQUIRE(cppp2_query(h, u8"一不是", &o, &r) == CPPP2_OK);
+    const auto renderedOf = [](const cppp2_result *result)
+    {
+        std::vector<std::string> rows;
+        for (size_t i = 0; i < result->count; ++i)
+            rows.emplace_back(result->segments[i].rendered);
+        return rows;
+    };
+    CHECK(renderedOf(r) == std::vector<std::string>{"yi1", "bu4", "shi4"});
+    size_t changed = 99;
+    CHECK(cppp2_apply_tone_sandhi(h, r, nullptr, &changed) == CPPP2_OK);
+    CHECK(changed == 2);
+    CHECK(renderedOf(r) == (std::vector<std::string>{"yi2", "bu2", "shi4"}));
+    // Re-reading the overridden bu2 as if it were the lexical tone used to turn yi2 into yi4.
+    changed = 99;
+    CHECK(cppp2_apply_tone_sandhi(h, r, nullptr, &changed) == CPPP2_OK);
+    CHECK(changed == 0);
+    CHECK(renderedOf(r) == (std::vector<std::string>{"yi2", "bu2", "shi4"}));
+    // NULL out_changed still applies nothing new and reports success.
+    CHECK(cppp2_apply_tone_sandhi(h, r, nullptr, nullptr) == CPPP2_OK);
+    CHECK(renderedOf(r) == (std::vector<std::string>{"yi2", "bu2", "shi4"}));
+
+    // Turning rules off or shrinking the active set must never undo an earlier rewrite. All-off is a
+    // no-op, not a request to restore the lexical tones.
+    cppp2_tone_sandhi_opts allOff{};
+    allOff.struct_size = sizeof(allOff);
+    changed = 99;
+    CHECK(cppp2_apply_tone_sandhi(h, r, &allOff, &changed) == CPPP2_OK);
+    CHECK(changed == 0);
+    CHECK(renderedOf(r) == (std::vector<std::string>{"yi2", "bu2", "shi4"}));
+    // Re-enabling the same rules is a fixed point.
+    changed = 99;
+    CHECK(cppp2_apply_tone_sandhi(h, r, nullptr, &changed) == CPPP2_OK);
+    CHECK(changed == 0);
+    CHECK(renderedOf(r) == (std::vector<std::string>{"yi2", "bu2", "shi4"}));
+    // Keeping only 不 enabled adds nothing new to this already-processed result.
+    cppp2_tone_sandhi_opts buOnly{};
+    buOnly.struct_size = sizeof(buOnly);
+    buOnly.bu = 1;
+    changed = 99;
+    CHECK(cppp2_apply_tone_sandhi(h, r, &buOnly, &changed) == CPPP2_OK);
+    CHECK(changed == 0);
+    CHECK(renderedOf(r) == (std::vector<std::string>{"yi2", "bu2", "shi4"}));
+
+    // On a fresh result, 不-only rewrites just 不 because only that enabled rule changes its lexical tone.
+    cppp2_result *onlyBu = nullptr;
+    REQUIRE(cppp2_query(h, u8"一不是", &o, &onlyBu) == CPPP2_OK);
+    changed = 99;
+    CHECK(cppp2_apply_tone_sandhi(h, onlyBu, &buOnly, &changed) == CPPP2_OK);
+    CHECK(changed == 1);
+    CHECK(renderedOf(onlyBu) == (std::vector<std::string>{"yi1", "bu2", "shi4"}));
+    cppp2_result_free(onlyBu);
+
+    cppp2_result_free(r);
+    cppp2_destroy(h);
+}
+
+TEST_CASE("C ABI: only -1 aliases the dialect default; other negatives pass through", "[c_api][style]") {
+    cppp2_error err{};
+    cppp2_engine *h = cppp2_open(nullptr, "mandarin", dictRoot().string().c_str(), &err);
+    REQUIRE(h != nullptr);
+    char *text = nullptr;
+    CHECK(cppp2_tone_convert(h, "ni3", -2, &text) == CPPP2_OK);
+    REQUIRE(text != nullptr);
+    CHECK(std::string(text) == "ni3");
+    cppp2_string_free(text);
+    text = nullptr;
+    CHECK(cppp2_tone_convert(h, "ni3", INT32_MIN, &text) == CPPP2_OK);
+    REQUIRE(text != nullptr);
+    CHECK(std::string(text) == "ni3");
+    cppp2_string_free(text);
+    text = nullptr;
+    CHECK(cppp2_tone_convert(h, "ni3", -1, &text) == CPPP2_OK);
+    REQUIRE(text != nullptr);
+    CHECK(std::string(text) == "n\xC7\x90");
+    cppp2_string_free(text);
+    // resolveStyle is the shared authority: only the documented sentinel resolves to the default.
+    CHECK(cpp_pinyin::v2::resolveStyle(cpp_pinyin::v2::Style{-2}, 1) == -2);
+    CHECK(cpp_pinyin::v2::resolveStyle(cpp_pinyin::v2::Style{INT32_MIN}, 1) == INT32_MIN);
+    cppp2_destroy(h);
+}
+
+TEST_CASE("C ABI: every supplied output is cleared when another output pointer is NULL", "[c_api][outputs]") {
+    char *slot = nullptr;
+    char **ids = &slot;
+    size_t count = 99;
+    CHECK(cppp2_dialect_ids(nullptr, &ids, nullptr) == CPPP2_ERR_INVALID_ARG);
+    CHECK(ids == nullptr);
+    ids = &slot;
+    CHECK(cppp2_dialect_ids(nullptr, nullptr, &count) == CPPP2_ERR_INVALID_ARG);
+    CHECK(count == 0);
+    // The registry was valid in both calls; only the missing sibling argument was wrong.
+    ids = &slot;
+    CHECK(cppp2_dialect_ids(nullptr, &ids, nullptr) == CPPP2_ERR_INVALID_ARG);
+    CHECK(ids == nullptr);
+
+    cppp2_engine *h = cppp2_open(nullptr, "mandarin", dictRoot().string().c_str(), nullptr);
+    REQUIRE(h != nullptr);
+    cppp2_style local{};
+    cppp2_style *styles = &local;
+    count = 7;
+    CHECK(cppp2_style_list(h, &styles, nullptr) == CPPP2_ERR_INVALID_ARG);
+    CHECK(styles == nullptr);
+    CHECK(cppp2_style_list(h, nullptr, &count) == CPPP2_ERR_INVALID_ARG);
+    CHECK(count == 0);
+
+    char **list = &slot;
+    count = 5;
+    CHECK(cppp2_readings(h, "中", nullptr, &list, nullptr) == CPPP2_ERR_INVALID_ARG);
+    CHECK(list == nullptr);
+    CHECK(cppp2_readings(h, "中", nullptr, nullptr, &count) == CPPP2_ERR_INVALID_ARG);
+    CHECK(count == 0);
+    cppp2_destroy(h);
+}
+
+TEST_CASE("C ABI: render_syllable refuses Unicode whitespace as a separator", "[c_api][syllable][unicode]") {
+    cppp2_engine *h = cppp2_open(nullptr, "mandarin", dictRoot().string().c_str(), nullptr);
+    REQUIRE(h != nullptr);
+    const std::string values[] = {
+        "ni3\xE3\x80\x80"
+        "hao3",  // U+3000 IDEOGRAPHIC SPACE
+        "ni3\xC2\xA0"
+        "hao3",  // U+00A0 NO-BREAK SPACE
+        "ni3\xE2\x80\xA8"
+        "hao3",  // U+2028 LINE SEPARATOR
+        "ni3\xE2\x80\xAF"
+        "hao3",  // U+202F NARROW NO-BREAK SPACE
+        "ni3 "
+        "hao3",  // ASCII control
+    };
+    for (const std::string &spelling : values) {
+        cppp2_syllable syllable{};
+        syllable.initial = "";
+        syllable.fin = "";
+        syllable.spelling = spelling.c_str();
+        char *out = reinterpret_cast<char *>(&syllable);  // non-NULL sentinel: the error path must clear it
+        INFO("spelling=" << spelling);
+        CHECK(cppp2_render_syllable(h, &syllable, nullptr, &out) == CPPP2_ERR_INVALID_ARG);
+        CHECK(out == nullptr);
+    }
+    // A legitimate single syllable with ü still converts (no over-broad rejection of non-ASCII bytes).
+    cppp2_syllable valid{};
+    valid.initial = "l";
+    valid.fin = "v";
+    valid.spelling = u8"lüè";
+    char *out = nullptr;
+    cppp2_query_opts renderOpts{};
+    cppp2_query_opts_init(&renderOpts);
+    renderOpts.v_to_u = 1;
+    CHECK(cppp2_render_syllable(h, &valid, &renderOpts, &out) == CPPP2_OK);
+    REQUIRE(out != nullptr);
+    CHECK(std::string(out) == u8"lüè");
+    cppp2_string_free(out);
+    cppp2_destroy(h);
+}
+
+TEST_CASE("C ABI: render_syllable uses the codec the engine resolved for an identity plugin",
+          "[c_api][syllable][plugin]") {
+    cpp_pinyin::v2::Dialect dialect;
+    dialect.id = "identity-tone-marked-c";
+    dialect.dictSubDir = "mandarin";  // default ToneConverter: identity normalization, no style slots
+    cpp_pinyin::v2::Registry registry;
+    REQUIRE(registry.add(dialect.id, [dialect] { return std::make_shared<const cpp_pinyin::v2::Dialect>(dialect); }));
+    cppp2_error err{};
+    cppp2_engine *h = cppp2_open(reinterpret_cast<const cppp2_registry *>(&registry), dialect.id.c_str(),
+                                 dictRoot().string().c_str(), &err);
+    REQUIRE(err.code == CPPP2_OK);
+    REQUIRE(h != nullptr);
+
+    cpp_pinyin::v2::EngineConfig cfg;
+    cfg.includeReading = true;
+    const cppp2_query_opts o = optsOf(cfg);
+    cppp2_result *r = nullptr;
+    REQUIRE(cppp2_query(h, u8"中", &o, &r) == CPPP2_OK);
+    REQUIRE(r != nullptr);
+    REQUIRE(r->count == 1);
+    REQUIRE(r->segments[0].syllable_count == 1);
+    const cppp2_syllable observed = r->segments[0].syllables[0];
+    CHECK(std::string(observed.initial) == "zh");
+    CHECK(std::string(observed.fin) == "ong");
+    CHECK(observed.tone == 1);
+
+    // Removing spelling forces render_syllable to rebuild the surface from initial/fin/tone. It must use the
+    // engine's tone-marked codec, not re-infer trailing digits from the identity normalizer.
+    cppp2_syllable rebuilt = observed;
+    rebuilt.spelling = nullptr;
+    char *out = nullptr;
+    CHECK(cppp2_render_syllable(h, &rebuilt, nullptr, &out) == CPPP2_OK);
+    REQUIRE(out != nullptr);
+    CHECK(std::string(out) == u8"zhōng");
+    cppp2_string_free(out);
+    cppp2_result_free(r);
+    cppp2_destroy(h);
+}

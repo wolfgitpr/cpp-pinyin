@@ -1,26 +1,24 @@
-prefix=${pcfiledir}/../..
+prefix=@CPP_PINYIN2_PC_PREFIX@
 
 # cpp-pinyin2 pkg-config file
 
-exec_prefix=${prefix}/bin
-# Substituted, not written out: CMake's GNUInstallDirs says `lib` on Debian/Ubuntu but `lib64` on
-# Fedora/RHEL/AlmaLinux (measured 2026-10-02 in the manylinux image, where the install tree is
-# lib64/pkgconfig/...). This line used to be the literal `lib`, which made `-L${libdir}` wrong for every
-# pkg-config consumer on the RPM family -- and it contradicted the note below. `include` and `bin` stay
-# literal because no distribution changes those.
-libdir=${prefix}/@CMAKE_INSTALL_LIBDIR@
-includedir=${prefix}/include
+exec_prefix=@CPP_PINYIN2_PC_BINDIR@
+# Relocatable paths computed by CMake. The prefix climbs from the real pkgconfig install directory, so a
+# multi-level libdir (Debian lib/x86_64-linux-gnu/pkgconfig) needs more than two levels. libdir used to be
+# the hardcoded `lib` (wrong on RPM-family lib64) and include/bin ignored GNUInstallDirs; all four now
+# substitute the configured directories. Default layouts expand every path variable identically.
+libdir=@CPP_PINYIN2_PC_LIBDIR@
+includedir=@CPP_PINYIN2_PC_INCLUDEDIR@
 
-# Dicts are installed to ${CMAKE_INSTALL_DATADIR}/cpp-pinyin2 (the CMake install tree keeps the
-# "dict" subdirectory), and libdir/includedir must agree with CMAKE_INSTALL_LIBDIR/INCLUDEDIR.
-dictdir=${prefix}/@CMAKE_INSTALL_DATADIR@/cpp-pinyin2/dict
+# Dicts are installed to <datadir>/cpp-pinyin2/dict; the directory follows CMAKE_INSTALL_DATADIR.
+dictdir=@CPP_PINYIN2_PC_DATADIR@/cpp-pinyin2/dict
 
 # THE C++ STANDARD, OFFERED AND NOT IMPOSED (2026-11-21, issue #13). These headers need C++17, but `Cflags`
 # is the wrong channel to say so in, for two reasons that were each measured:
 #   * pkg-config has no per-language flag channel, so anything put there reaches a C compiler too -- and this
 #     package serves a C header (`ext/c_api.h`). clang rejects a C++ standard option outright in C mode
-#     ("invalid argument ... not allowed with 'C'") while gcc only warns, so a C consumer's fate depended on
-#     which compiler it used;
+#     ("invalid argument ... not allowed with 'C'") while gcc only warns, so a C consumer's fate depended
+#     on which compiler it used;
 #   * pkg-config cannot say "at least 17": a consumer that chose C++20 would get the option appended after
 #     its own and be dropped back to 17, because the last one on the command line wins.
 # So the requirement is exported as a variable instead. `pkg-config --variable=cxx_std cpp-pinyin2` answers
@@ -39,4 +37,3 @@ Libs: -L${libdir} -lcpp-pinyin2
 # older glibc is the case this line exists for; CMakeLists.txt computes it from ${CMAKE_DL_LIBS}, which is
 # empty on Windows and macOS, so the value is empty where there is nothing to add.
 Libs.private:@CPP_PINYIN2_PC_LIBS_PRIVATE@
-

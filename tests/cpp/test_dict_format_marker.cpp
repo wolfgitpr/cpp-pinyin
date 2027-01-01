@@ -51,6 +51,10 @@ namespace
                 << "{\n    \"id\":  \"mandarin\",\n    \"min_library\":  \"" << version << "\"\n}\n";
         }
 
+        void dialectJsonRaw(const std::string &text) const {
+            std::ofstream(root / "mandarin" / "dialect.json") << text;
+        }
+
         /// The `detail` of a refusal, or an empty string when `open` succeeded.
         std::string detail() const {
             const cpp_pinyin::v2::Registry registry;
@@ -148,5 +152,117 @@ TEST_CASE("D4: a manifest may declare the library version its data needs", "[dic
         scratch.dialectJsonMin("next release");
         REQUIRE(scratch.code() == cpp_pinyin::v2::Code::Load);
         CHECK(scratch.detail().find("not a version") != std::string::npos);
+    }
+
+    SECTION("a non-string min_library is malformed, not silently treated as no requirement") {
+        for (const char *value : {"99.0", "null", "true", "[2]"}) {
+            Scratch scratch;
+            scratch.marker("2\n");
+            scratch.dialectJsonRaw(std::string("{\"id\":\"mandarin\",\"min_library\":") + value + "}");
+            INFO("min_library value=" << value);
+            REQUIRE(scratch.code() == cpp_pinyin::v2::Code::Load);
+            CHECK(scratch.detail().find("min_library") != std::string::npos);
+            CHECK(scratch.detail().find("not a valid string") != std::string::npos);
+        }
+    }
+
+    SECTION("the key name quoted inside another string is not the member") {
+        Scratch scratch;
+        scratch.marker("2\n");
+        scratch.dialectJsonRaw("{\"id\":\"mandarin\",\"note\":\"see \\\"min_library\\\": \\\"99.0.0\\\"\"}");
+        // The manifest check accepts this (no real member); only the later table open fails in this fixture.
+        const std::string detail = scratch.detail();
+        CHECK(detail.find("min_library") == std::string::npos);
+        CHECK(detail.find("requires library") == std::string::npos);
+    }
+
+    SECTION("an escaped decoy string does not hide the real member") {
+        Scratch scratch;
+        scratch.marker("2\n");
+        scratch.dialectJsonRaw(
+            "{\"id\":\"mandarin\",\"note\":\"\\\"min_library\\\":\\\"1.0.0\\\"\",\"min_library\":\"99.0.0\"}");
+        REQUIRE(scratch.code() == cpp_pinyin::v2::Code::DictIncompatible);
+        CHECK(scratch.detail().find("99.0.0") != std::string::npos);
+    }
+
+    SECTION("JSON unicode escapes are decoded for the key and the version value") {
+        {
+            Scratch scratch;
+            scratch.marker("2\n");
+            // "\u006din_library" is the escaped spelling of min_library.
+            scratch.dialectJsonRaw("{\"id\":\"mandarin\",\"\\u006din_library\":\"99.0.0\"}");
+            REQUIRE(scratch.code() == cpp_pinyin::v2::Code::DictIncompatible);
+            CHECK(scratch.detail().find("99.0.0") != std::string::npos);
+        }
+        {
+            Scratch scratch;
+            scratch.marker("2\n");
+            // Escaped digits decode to 99.0.0 and must still trip the gate.
+            scratch.dialectJsonRaw("{\"id\":\"mandarin\",\"min_library\":\"\\u00399.0.\\u0030\"}");
+            REQUIRE(scratch.code() == cpp_pinyin::v2::Code::DictIncompatible);
+            CHECK(scratch.detail().find("99.0.0") != std::string::npos);
+        }
+        {
+            Scratch scratch;
+            scratch.marker("2\n");
+            // Escaped digits in an acceptable version decode to 2.0.0; the manifest check must accept it
+            // (the fixture still fails later because it has no tables, but not because of min_library).
+            scratch.dialectJsonRaw("{\"id\":\"mandarin\",\"min_library\":\"2.\\u0030.\\u0030\"}");
+            const std::string detail = scratch.detail();
+            CHECK(detail.find("min_library") == std::string::npos);
+            CHECK(detail.find("requires library") == std::string::npos);
+        }
+    }
+
+    SECTION("only a top-level min_library member participates") {
+        {
+            Scratch scratch;
+            scratch.marker("2\n");
+            // A nested object's same-named key is data, even if it is not a version.
+            scratch.dialectJsonRaw(
+                "{\"id\":\"mandarin\",\"meta\":{\"min_library\":\"not-a-version\"},\"list\":[1,true,null,\"x\"]}");
+            const std::string detail = scratch.detail();
+            CHECK(detail.find("min_library") == std::string::npos);
+            CHECK(detail.find("requires library") == std::string::npos);
+        }
+        {
+            Scratch scratch;
+            scratch.marker("2\n");
+            // A low decoy nested first must neither hide nor replace the real top-level high requirement.
+            scratch.dialectJsonRaw(
+                "{\"nested\":{\"min_library\":\"1.0.0\"},\"min_library\":\"99.0.0\",\"after\":[{\"x\":0}]}");
+            REQUIRE(scratch.code() == cpp_pinyin::v2::Code::DictIncompatible);
+            CHECK(scratch.detail().find("99.0.0") != std::string::npos);
+        }
+    }
+
+    SECTION("malformed JSON and duplicate min_library are refused") {
+        for (const char *bad : {
+                 "{\"id\":\"mandarin\",\"min_library\":\"99.0.0\"",  // missing brace
+                 "{\"id\":\"mandarin\" \"min_library\":\"99.0.0\"}",  // missing comma
+                 "{\"id\":\"mandarin\",\"min_library\":\"99.0.0\"} trailing",  // trailing garbage
+                 "{\"id\":\"mandarin\",\"min_library\":\"1.0.0\",\"min_library\":\"9.0\"}",  // duplicate
+                 "{\"id\":\"mandarin\",\"min_library\":\"2.0.0\",}",  // trailing comma
+                 "{\"id\":\"mandarin\",\"n\":01}",  // invalid number
+                 "{\"id\":\"mandarin\",\"s\":\"\\uD800\"}",  // lone surrogate
+             }) {
+            Scratch scratch;
+            scratch.marker("2\n");
+            scratch.dialectJsonRaw(bad);
+            INFO("manifest=" << bad);
+            REQUIRE(scratch.code() == cpp_pinyin::v2::Code::Load);
+            CHECK(scratch.detail().find("min_library") != std::string::npos);
+        }
+    }
+
+    SECTION("legitimate nested JSON values are skipped without false positives") {
+        Scratch scratch;
+        scratch.marker("2\n");
+        scratch.dialectJsonRaw(
+            "{\"id\":\"mandarin\",\"note\":\"min_library \\\" 99.0.0\",\"meta\":{\"a\":[1,-2.5e+3,true,false,null],"
+            "\"empty\":{},\"arr\":[]},\"min_library\":\"2.0.0\"}");
+        const std::string detail = scratch.detail();
+        CHECK(detail.find("min_library") == std::string::npos);
+        CHECK(detail.find("requires library") == std::string::npos);
     }
 }

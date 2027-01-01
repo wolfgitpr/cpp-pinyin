@@ -315,7 +315,7 @@ def self_test() -> int:
     def write(base: Path, rel: str, body: str) -> None:
         path = base / rel
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(body, encoding="utf-8", newline="")
+        path.write_bytes((body).encode("utf-8"))
 
     with tempfile.TemporaryDirectory() as tmp:
         base = Path(tmp)
@@ -452,7 +452,7 @@ def self_test() -> int:
         # A scan root with nothing to scan must be RED: "found nothing" is not "found no problem".
         empty = Path(tmp) / "empty-root"
         (empty / "build").mkdir(parents=True)
-        (empty / "build" / "copy.md").write_text("cpp_pinyin::Engine\n", encoding="utf-8", newline="")
+        (empty / "build" / "copy.md").write_bytes(("cpp_pinyin::Engine\n").encode("utf-8"))
         found = check(empty).findings
         case("an empty scan scope is red",
              any("no file matched" in item for item in found), f"findings={found}")

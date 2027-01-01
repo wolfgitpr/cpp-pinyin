@@ -28,13 +28,16 @@ namespace cpp_pinyin::v2
         /// need no edit); newer than supported or not a number -> refuse, naming the directory, the value
         /// found and the supported value; carries `dialect.json` (the install-tree marker) but no
         /// `format.txt` -> refuse. In that same branch a zero-byte `word.txt` is also a refusal: the marker
-        /// says the generation is complete, so an empty table means truncation.
+        /// says the generation is complete, so an empty table means truncation. An embedded build with no
+        /// real dialect directory applies the same checks to its compiled-in `format.txt`/`dialect.json`.
         ///
         /// D4 (docs/DECISIONS.md section 4.1, min_library) adds ONE dimension: `dialect.json` may declare
         /// `min_library`, and data written for a newer release is refused with `Code::DictIncompatible`.
         /// An empty `libraryVersion` (a build that did not define it) skips that dimension rather than
         /// guessing; a NON-empty value that is not a version is refused with `Code::Load` -- a build that
-        /// misdefines its own version must not silently install data written for a newer one.
+        /// misdefines its own version must not silently install data written for a newer one. The manifest is
+        /// read as a strict JSON object: only a top-level string `min_library` counts; escapes are decoded,
+        /// duplicate keys, trailing garbage and malformed/non-string values are Load failures.
         ///
         /// `supportedFormat` is the generation this ENGINE accepts -- passed in rather than owned here so
         /// the number keeps its one definition at the facade (`src/Engine.cpp`, which

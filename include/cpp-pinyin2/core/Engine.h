@@ -13,6 +13,13 @@
 namespace cpp_pinyin::v2
 {
     class Registry;
+    class Engine;
+
+    namespace detail
+    {
+        /// Internal bridge for the C renderer: returns the enum value of EngineImpl::notation().
+        int toneNotationForC(const Engine &engine) noexcept;
+    }  // namespace detail
 
     /// Dialect-agnostic query facade. The dictionary root is a constructor argument with no setter, so engines
     /// with different roots or dialects coexist without interference.
@@ -81,6 +88,8 @@ namespace cpp_pinyin::v2
         void setDisambiguationCallback(DisambiguationCallback callback);
 
     private:
+        friend int detail::toneNotationForC(const Engine &) noexcept;
+
         /// Shared by open and the description constructors; dialect is null when the id did not resolve.
         Engine(std::string_view dialectId, std::shared_ptr<const Dialect> dialect, const std::filesystem::path &dictDir,
                std::filesystem::path subdir);

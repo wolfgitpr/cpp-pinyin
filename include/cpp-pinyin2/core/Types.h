@@ -76,9 +76,11 @@ namespace cpp_pinyin::v2
         operator int() const noexcept { return alias; }
     };
 
-    /// Resolve "no style requested" to the dialect's default, or 0 when it declares no styles.
+    /// Resolve the ONE sentinel "no style requested" (-1) to the dialect's default, or 0 when it declares
+    /// no styles. Every other value is returned unchanged: other negative numbers are not aliases for the
+    /// default, and ToneConverter::convert passes them (like positive undeclared styles) through untouched.
     [[nodiscard]] inline int resolveStyle(const Style &asked, int dialectDefault) noexcept {
-        if (asked.alias >= 0)
+        if (asked.alias != -1)
             return asked.alias;
         return dialectDefault >= 0 ? dialectDefault : 0;
     }

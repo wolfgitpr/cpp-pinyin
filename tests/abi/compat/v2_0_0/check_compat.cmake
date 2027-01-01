@@ -1,6 +1,7 @@
 # ABI compatibility gate against the released v2.0.0 C API.
 #   * layout: old and current headers must compile to identical size/offset/alignment/type/enum output
-#   * manifests: every v2.0.0 entry must still be present unchanged and in order (appending is allowed)
+#   * manifests: every v2.0.0 entry must still be present unchanged and in order, and new entries may only
+#     follow the last old entry (append-only; inserting among old entries is not "append")
 
 function(abi_texts_equal old current out_ok)
     if("${old}" STREQUAL "${current}")
@@ -36,6 +37,15 @@ function(abi_is_subset old current out_ok)
             list(APPEND _missing "${_stripped}")
             break()
         endif()
+        # Anything other than blank lines BEFORE this old entry is a prepended/interleaved new entry. It
+        # used to pass because ordered membership is only a subsequence test. Entries after the final old
+        # line are true appends and stay legal.
+        string(SUBSTRING "${_remaining}" 0 ${_position} _gap)
+        string(REGEX REPLACE "[ \t\r\n]" "" _gap_compact "${_gap}")
+        if(NOT _gap_compact STREQUAL "")
+            list(APPEND _missing "${_gap_compact}")
+            break()
+        endif()
         string(LENGTH "\n${_stripped}\n" _matched_length)
         math(EXPR _next "${_position} + ${_matched_length} - 1")
         string(SUBSTRING "${_remaining}" ${_next} -1 _remaining)
@@ -68,6 +78,14 @@ if(CPP_PINYIN_SELF_TEST)
     abi_is_subset("sym_a\n# note\nsym_b\n" "sym_a\nsym_b\nsym_new\n" _subset)
     if(NOT _subset)
         message(FATAL_ERROR "self-test: subset helper rejected an append-only surface")
+    endif()
+    abi_is_subset("sym_a\nsym_b\n" "sym_new\nsym_a\nsym_b\n" _subset)
+    if(_subset)
+        message(FATAL_ERROR "self-test: subset helper accepted a prepended entry")
+    endif()
+    abi_is_subset("sym_a\nsym_c\n" "sym_a\nsym_new\nsym_c\n" _subset)
+    if(_subset)
+        message(FATAL_ERROR "self-test: subset helper accepted an entry inserted in the middle")
     endif()
     abi_is_subset("sym_a\nsym_b\n" "sym_b\nsym_a\n" _subset)
     if(_subset)

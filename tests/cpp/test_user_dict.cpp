@@ -13,10 +13,13 @@
 // Also pins the moved-from contract, which used to be a null dereference.
 
 #include <catch2/catch_test_macros.hpp>
+#include <cpp-pinyin2/core/U16Str.h>
 #include <cpp-pinyin2/dialects/ManTone.h>
 
 #include <filesystem>
 #include <fstream>
+#include <iterator>
+#include <stdexcept>
 #include <utility>
 
 #include "dialect_fixtures.h"
@@ -68,6 +71,20 @@ namespace
             cpp_pinyin::v2::EngineConfig cfg;
             cfg.style = cpp_pinyin::v2::CantoneseStyle::NORMAL;
             return e.query(text, cfg).value().join();
+        }
+    };
+
+    /// A plugin normalizer that delegates to Mandarin except for one sentinel reading. It proves that an
+    /// exception thrown by caller-supplied converter code cannot move the live user layer out from under the
+    /// engine: the failing load must leave the previous layer and every derived structure untouched.
+    class ThrowingNormalizer final : public cpp_pinyin::v2::ToneConverter {
+    public:
+        ThrowingNormalizer() { m_normalize = &normalize; }
+
+        static std::u16string normalize(const std::u16string &pinyin) {
+            if (pinyin == u"zh\u00E0")
+                throw std::runtime_error("injected normalizer failure");
+            return cpp_pinyin::v2::ManTone::normalizeReading(pinyin);
         }
     };
 
@@ -501,4 +518,230 @@ TEST_CASE("moved-from engine answers NotReady instead of crashing", "[userdict][
     REQUIRE_FALSE(canFromMoved);
     CHECK(canFromMoved.error().code == cpp_pinyin::v2::Code::NotReady);
     CHECK(canFromMoved.error().detail.empty());
+}
+
+TEST_CASE_METHOD(UserDictFixture, "overlong user keys are ignored instead of truncating onto a built-in phrase",
+                 "[userdict][validation][overlong]") {
+    const std::string builtin = tone3(man, u8"教学相长");
+    CHECK(builtin == "jiao4 xue2 xiang1 zhang3");
+
+    // Six characters, six readings. encodePhrasesKey used to keep only the last four units, overwrite the
+    // built-in entry for 教学相长, and then fail the reading-count check at query time -- losing the correct
+    // phrase reading. The row is now skipped before it can alias another key.
+    writeScratch(u8"师生教学相长:shi1 sheng1 jiao4 xue2 xiang1 zhang3\n");
+    REQUIRE(man.loadUserDict(scratch, /*clear=*/true));
+    CHECK(tone3(man, u8"教学相长") == builtin);
+
+    // A long row merged on top of a valid layer is skipped without discarding the valid entry.
+    writeScratch(u8"测试:ce4 shi4\n");
+    REQUIRE(man.loadUserDict(scratch, /*clear=*/true));
+    CHECK(tone3(man, u8"测试") == "ce4 shi4");
+    writeScratch(u8"超长测试额外:chao1 chang2 ce4 shi4 e4 wai4\n");
+    REQUIRE(man.loadUserDict(scratch, /*clear=*/false));
+    CHECK(tone3(man, u8"测试") == "ce4 shi4");
+}
+
+TEST_CASE("a required phrase table with an overlong key is refused instead of silently truncated",
+          "[userdict][validation][overlong]") {
+    namespace fs = std::filesystem;
+    const fs::path scratch = fs::temp_directory_path() / "cpp-pinyin2-phrase-overlong";
+    std::error_code ec;
+    fs::remove_all(scratch, ec);
+    fs::create_directories(scratch, ec);
+    fs::copy(fs::current_path() / "dict" / "mandarin", scratch / "mandarin", fs::copy_options::recursive, ec);
+    REQUIRE_FALSE(ec);
+    {
+        std::ofstream out(scratch / "mandarin" / "phrases_dict.txt", std::ios::binary | std::ios::app);
+        REQUIRE(out.is_open());
+        out << "\n" << u8"师生教学相长:shi1 sheng1 jiao4 xue2 xiang1 zhang3\n";
+    }
+    const cpp_pinyin::v2::Registry registry;
+    const auto opened = cpp_pinyin::v2::Engine::open(registry, scratch, "mandarin");
+    REQUIRE_FALSE(opened.has_value());
+    CHECK(opened.error().code == cpp_pinyin::v2::Code::Load);
+    fs::remove_all(scratch, ec);
+}
+
+TEST_CASE("a throwing plugin normalizer leaves the previous user layer and keys intact",
+          "[userdict][exception][atomic]") {
+    namespace fs = std::filesystem;
+    const cpp_pinyin::v2::Registry registry;
+    cpp_pinyin::v2::Dialect dialect = *registry.resolve("mandarin");
+    dialect.id = "throwing-normalizer";
+    dialect.tone = ThrowingNormalizer{};
+    cpp_pinyin::v2::Engine engine(dialect, fs::current_path() / "dict");
+
+    const std::string before = engine.query(u8"到了").value().join();
+    const bool gateBefore = engine.isPolyphonic(u8"到");
+    const fs::path throwing = fs::temp_directory_path() / "cpp-pinyin2-throwing-normalizer.txt";
+    {
+        std::ofstream out(throwing, std::ios::binary | std::ios::trunc);
+        REQUIRE(out.is_open());
+        out << u8"异常词:zhà\n";
+    }
+    CHECK_THROWS_AS(engine.loadUserDict(throwing, /*clear=*/false), std::runtime_error);
+    CHECK(engine.query(u8"到了").value().join() == before);
+    CHECK(engine.isPolyphonic(u8"到") == gateBefore);
+
+    // The next successful merge must still see the old user layer. If the throwing load had left the live
+    // map moved-from, rebuilding from it would drop the shipped override for 到了.
+    const fs::path next = fs::temp_directory_path() / "cpp-pinyin2-merge-after-throw.txt";
+    {
+        std::ofstream out(next, std::ios::binary | std::ios::trunc);
+        REQUIRE(out.is_open());
+        out << u8"测试:ce4 shi4\n";
+    }
+    REQUIRE(engine.loadUserDict(next, /*clear=*/false));
+    CHECK(engine.query(u8"到了").value().join() == before);
+    CHECK(engine.query(u8"测试").value().join() == u8"cè shì");
+    std::error_code ec;
+    fs::remove(throwing, ec);
+    fs::remove(next, ec);
+}
+
+TEST_CASE_METHOD(UserDictFixture, "user readings using ü or standalone nasals match the built-in readings",
+                 "[userdict][normalize][umlaut][nasal]") {
+    // Tone sits on e, so ü is unmarked and used to be folded to v during normalization.
+    writeScratch(u8"略略:lüe4 lüe4\n");
+    REQUIRE(man.loadUserDict(scratch, /*clear=*/true));
+    cpp_pinyin::v2::EngineConfig cfg;
+    cfg.style = cpp_pinyin::v2::MandarinStyle::TONE3;
+    cfg.vToU = true;
+    CHECK(man.query(u8"略略", cfg).value().join() == u8"lüe4 lüe4");
+    CHECK(man.query(u8"略", cfg).value().join() == u8"lüe4");
+    cfg.vToU = false;
+    CHECK(man.query(u8"略略", cfg).value().join() == "lve4 lve4");
+    cfg.style = cpp_pinyin::v2::MandarinStyle::TONE;
+    cfg.vToU = true;
+    CHECK(man.query(u8"略略", cfg).value().join() == u8"lüè lüè");
+    CHECK(man.query(u8"略", cfg).value().join() == u8"lüè");
+
+    // Independent nasal syllables have precomposed tone-marked forms in the dictionary. External tone3
+    // readings must normalize to those forms, not remain literal digits that TONE3 then appends to.
+    writeScratch(u8"嗯嗯:n4 n4\n呣呣:m2 m2\n");
+    REQUIRE(man.loadUserDict(scratch, /*clear=*/true));
+    cfg = {};
+    cfg.style = cpp_pinyin::v2::MandarinStyle::TONE;
+    CHECK(man.query(u8"嗯嗯", cfg).value().join() == u8"ǹ ǹ");
+    CHECK(man.query(u8"呣呣", cfg).value().join() == u8"ḿ ḿ");
+    cfg.style = cpp_pinyin::v2::MandarinStyle::TONE3;
+    cfg.markNeutralAs5 = true;
+    CHECK(man.query(u8"嗯嗯", cfg).value().join() == "n4 n4");
+    CHECK(man.query(u8"呣呣", cfg).value().join() == "m2 m2");
+
+    // m1/m4 have no precomposed code point: storage keeps m + the real combining macron/grave and every
+    // style round-trips it. U+1E0F (d with line below) must never appear in this path.
+    writeScratch(u8"呣呣:m4 m4\n");
+    REQUIRE(man.loadUserDict(scratch, /*clear=*/true));
+    cfg = {};
+    cfg.style = cpp_pinyin::v2::MandarinStyle::TONE;
+    CHECK(man.query(u8"呣呣", cfg).value().join() == u8"m\u0300 m\u0300");
+    cfg.style = cpp_pinyin::v2::MandarinStyle::TONE3;
+    CHECK(man.query(u8"呣呣", cfg).value().join() == "m4 m4");
+    cfg.style = cpp_pinyin::v2::MandarinStyle::BOPOMOFO;
+    CHECK(man.query(u8"呣呣", cfg).value().join() == u8"ㄇㄨˋ ㄇㄨˋ");
+    writeScratch(u8"呣呣:m1 m1\n");
+    REQUIRE(man.loadUserDict(scratch, /*clear=*/true));
+    cfg.style = cpp_pinyin::v2::MandarinStyle::TONE;
+    CHECK(man.query(u8"呣呣", cfg).value().join() == u8"m\u0304 m\u0304");
+    cfg.style = cpp_pinyin::v2::MandarinStyle::TONE3;
+    CHECK(man.query(u8"呣呣", cfg).value().join() == "m1 m1");
+    cfg.style = cpp_pinyin::v2::MandarinStyle::BOPOMOFO;
+    CHECK(man.query(u8"呣呣", cfg).value().join() == u8"ㄇㄨ ㄇㄨ");
+}
+
+TEST_CASE_METHOD(UserDictFixture, "a UTF-8 BOM is a file signature for user tables, not part of the first key",
+                 "[userdict][bom]") {
+    {
+        std::ofstream out(scratch, std::ios::binary | std::ios::trunc);
+        REQUIRE(out.is_open());
+        out << "\xEF\xBB\xBF" << u8"一旦:yi2 dan4\n";
+    }
+    REQUIRE(man.loadUserDict(scratch, /*clear=*/true));
+    CHECK(tone3(man, u8"一旦") == "yi2 dan4");
+}
+
+TEST_CASE("UTF-8 BOM on each built-in table family does not rewrite its first key", "[loader][bom]") {
+    namespace fs = std::filesystem;
+    const fs::path scratch = fs::temp_directory_path() / "cpp-pinyin2-bom-tables";
+    std::error_code ec;
+    fs::remove_all(scratch, ec);
+    fs::create_directories(scratch, ec);
+    fs::copy(fs::current_path() / "dict" / "mandarin", scratch / "mandarin", fs::copy_options::recursive, ec);
+    REQUIRE_FALSE(ec);
+
+    // Direct-array loader: word.txt keeps every original row; only a BOM is prepended.
+    const fs::path word = scratch / "mandarin" / "word.txt";
+    std::string wordBytes;
+    {
+        std::ifstream in(word, std::ios::binary);
+        REQUIRE(in.is_open());
+        wordBytes.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    }
+    {
+        std::ofstream out(word, std::ios::binary | std::ios::trunc);
+        REQUIRE(out.is_open());
+        out << "\xEF\xBB\xBF" << wordBytes;
+    }
+    // Separate custom phrase table (the hand-written loop) and traditional table (direct array).
+    {
+        std::ofstream out(scratch / "mandarin" / "phrases_dict.txt", std::ios::binary | std::ios::trunc);
+        REQUIRE(out.is_open());
+        out << "\xEF\xBB\xBF" << u8"中国:zhòng,guó\n";
+    }
+    {
+        std::ofstream out(scratch / "mandarin" / "trans_word.txt", std::ios::binary | std::ios::trunc);
+        REQUIRE(out.is_open());
+        out << "\xEF\xBB\xBF" << u8"甲:乙\n";
+    }
+
+    const cpp_pinyin::v2::Registry registry;
+    const auto opened = cpp_pinyin::v2::Engine::open(registry, scratch, "mandarin");
+    REQUIRE(opened.has_value());
+    const auto &engine = opened.value();
+    cpp_pinyin::v2::EngineConfig cfg;
+    cfg.style = cpp_pinyin::v2::MandarinStyle::TONE3;
+    CHECK(engine.query(u8"中国", cfg).value().join() == "zhong4 guo2");
+    CHECK(engine.readings(u8"π").value() == std::vector<std::string>{u8"pài"});
+    CHECK(engine.toSimplified(u8"甲").value() == u8"乙");
+    fs::remove_all(scratch, ec);
+}
+
+TEST_CASE("runtime phrase-index overflow fallback still prepares structured readings",
+          "[userdict][overflow][reading]") {
+    cpp_pinyin::v2::Engine man = cpp_test::mandarin();
+    const std::filesystem::path scratch = std::filesystem::temp_directory_path() / "cpp-pinyin2-overflow-user.txt";
+    {
+        std::ofstream out(scratch, std::ios::binary | std::ios::trunc);
+        REQUIRE(out.is_open());
+        // 256 distinct two-character keys under the same first character exceed the packed index's 8-bit
+        // bucket count. The engine must fall back to the complete hash map AND still have prepared every
+        // phrase reading; otherwise includeReading returns an empty default Syllable for fresh user rows.
+        for (unsigned i = 0; i < 256; ++i) {
+            const std::u16string key = std::u16string(1, u'阿') + static_cast<char16_t>(0x4E00 + i);
+            out << cpp_pinyin::v2::u16strToUtf8str(key) << ":zzong1 zzong1\n";
+        }
+    }
+    REQUIRE(man.loadUserDict(scratch, /*clear=*/false));
+    cpp_pinyin::v2::EngineConfig cfg;
+    cfg.style = cpp_pinyin::v2::MandarinStyle::TONE3;
+    cfg.includeReading = true;
+    // U+4E00 is 一, so this is one of the newly loaded 阿X phrases.
+    const auto rows = man.query(u8"阿一", cfg).value();
+    REQUIRE(rows.size() == 2);
+    for (size_t i = 0; i < rows.size(); ++i) {
+        INFO("row " << i);
+        REQUIRE(rows[i].failure_kind == cpp_pinyin::v2::Code::Ok);
+        CHECK_FALSE(rows[i].reading.spelling.empty());
+        CHECK(rows[i].reading.source == cpp_pinyin::v2::ReadingSource::phrase);
+        CHECK(rows[i].reading.tone == 1);
+        CHECK(rows[i].reading.tone_kind == cpp_pinyin::v2::ToneKind::base);
+    }
+    // Existing built-in phrase rows remain prepared through the same fallback.
+    const auto bank = man.query(u8"银行", cfg).value();
+    REQUIRE(bank.size() == 2);
+    CHECK(bank[0].reading.spelling == u8"yín");
+    CHECK(bank[1].reading.spelling == u8"háng");
+    std::error_code ec;
+    std::filesystem::remove(scratch, ec);
 }

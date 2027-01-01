@@ -38,6 +38,9 @@ namespace cpp_pinyin::v2
         static std::u16string toneToTone(const std::u16string &pinyin, bool v_to_u = false,
                                          bool neutral_tone_with_five = false);
 
+        // Tone number notation: each marked vowel becomes base+digit at that vowel (ha3o). A neutral
+        // reading gets its 5 after the main vowel when neutral_tone_with_five=true (me5n, sha5ng),
+        // otherwise the toneless spelling is unchanged.
         static std::u16string toneToTone2(const std::u16string &pinyin, bool v_to_u = false,
                                           bool neutral_tone_with_five = false);
 
@@ -68,11 +71,12 @@ namespace cpp_pinyin::v2
         // ! The measured footing behind "aligned with pypinyin" above (2026-09-23): of a 115-case reference
         // table, 113 cases are byte-for-byte identical and only the two ê-series interjection spellings
         // (ê+U+0304 and ế) differ -- pypinyin treats them as a toned ê, while this library makes no special
-        // case (lookupTone has no ê entry) and returns an empty string. Every word list under data/dialects
-        // was checked and none carries an ê-family or combining-mark character, so the library's own data
-        // and the frozen dump are unaffected. The per-case evidence is the regression test
-        // tests/cpp/test_style_convert.cpp.
+        // case (lookupTone has no ê entry) and returns an empty string. Every shipped word list was checked
+        // and none carries an ê-family spelling; the combining sequences for normalized external m1/m4 are
+        // handled explicitly below. The per-case evidence is tests/cpp/test_style_convert.cpp.
 
+        // Standalone nasal syllables: n2/n3/n4 and m2 use the precomposed forms; m1/m4 have no precomposed
+        // code point and are stored/output as m plus the real combining macron/grave (U+0304/U+0300).
         static std::u16string toneToTone3(const std::u16string &pinyin, bool v_to_u = false,
                                           bool neutral_tone_with_five = false);
 

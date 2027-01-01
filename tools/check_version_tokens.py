@@ -630,11 +630,11 @@ def add_generation_fixture(base: Path, namespace: str = "cpp_pinyin::v3",
                                               .replace("CPP_PINYIN2_", macro) \
                                               .replace("cpp-pinyin2", f"cpp-pinyin{suffix}")
         (target / rel).parent.mkdir(parents=True, exist_ok=True)
-        (target / rel).write_text(body, encoding="utf-8", newline="")
+        (target / rel).write_bytes((body).encode("utf-8"))
         rows.append(f"cpp-pinyin{suffix}/{rel.as_posix()}")
     frozen = base / "tests" / "abi" / "expected_public_headers.txt"
     existing = frozen.read_text(encoding="utf-8").rstrip("\n").splitlines()
-    frozen.write_text("\n".join(existing + rows) + "\n", encoding="utf-8", newline="")
+    frozen.write_bytes(("\n".join(existing + rows) + "\n").encode("utf-8"))
 
 
 def build_fixture(base: Path) -> None:
@@ -660,39 +660,28 @@ def build_fixture(base: Path) -> None:
     (base / "include" / "cpp-pinyin2" / "ext").mkdir(parents=True, exist_ok=True)
     (base / "tests" / "abi").mkdir(parents=True, exist_ok=True)
     (base / "src").mkdir(parents=True, exist_ok=True)
-    (base / "CMakeLists.txt").write_text(GOOD_CMAKE, encoding="utf-8", newline="")
+    (base / "CMakeLists.txt").write_bytes((GOOD_CMAKE).encode("utf-8"))
     # Axis 10's subject. Staged here, with the other version-carrying files, so that a control which
     # rewrites the heading cannot leak into the next one (same lesson as the `data`/`packaging` cleanup).
-    (base / "CHANGELOG.md").write_text(
-        "# Changelog\n\nAll notable changes to this project are documented here.\n\n"
-        "## [Unreleased] — 2.0.0（未发布）\n", encoding="utf-8", newline="")
-    (include / "Types.h").write_text(GOOD_HEADER, encoding="utf-8", newline="")
-    (include / "Global.h").write_text(EXEMPT_HEADER, encoding="utf-8", newline="")
-    (include / "Version.h").write_text(
-        "#pragma once\n\n#define CPP_PINYIN2_VERSION_MAJOR 2\n#define CPP_PINYIN2_VERSION_MINOR 0\n"
-        "#define CPP_PINYIN2_VERSION_PATCH 0\n#define CPP_PINYIN2_VERSION_STRING \"2.0.0\"\n",
-        encoding="utf-8", newline="")
-    (include / "PinyinGlobal.h").write_text(
-        "#pragma once\n\n#include <cpp-pinyin2/core/Global.h>\n\n"
-        "#ifndef CPP_PINYIN2_EXPORT\n#  define CPP_PINYIN2_EXPORT\n#endif\n",
-        encoding="utf-8", newline="")
-    (base / "include" / "cpp-pinyin2" / "ext" / "c_api.h").write_text(
-        '#pragma once\nextern "C" {\nint cppp2_version(void);\n}\n', encoding="utf-8", newline="")
-    (base / "tests" / "abi" / "expected_public_headers.txt").write_text(
-        "# frozen\ncpp-pinyin2/core/Global.h\ncpp-pinyin2/core/PinyinGlobal.h\n"
-        "cpp-pinyin2/core/Types.h\ncpp-pinyin2/core/Version.h\ncpp-pinyin2/ext/c_api.h\n",
-        encoding="utf-8", newline="")
-    (base / "cpp-pinyin2.pc.in").write_text("Name: cpp-pinyin2\n", encoding="utf-8", newline="")
+    (base / "CHANGELOG.md").write_bytes(("# Changelog\n\nAll notable changes to this project are documented here.\n\n"
+        "## [Unreleased] — 2.0.0（未发布）\n").encode("utf-8"))
+    (include / "Types.h").write_bytes((GOOD_HEADER).encode("utf-8"))
+    (include / "Global.h").write_bytes((EXEMPT_HEADER).encode("utf-8"))
+    (include / "Version.h").write_bytes(("#pragma once\n\n#define CPP_PINYIN2_VERSION_MAJOR 2\n#define CPP_PINYIN2_VERSION_MINOR 0\n"
+        "#define CPP_PINYIN2_VERSION_PATCH 0\n#define CPP_PINYIN2_VERSION_STRING \"2.0.0\"\n").encode("utf-8"))
+    (include / "PinyinGlobal.h").write_bytes(("#pragma once\n\n#include <cpp-pinyin2/core/Global.h>\n\n"
+        "#ifndef CPP_PINYIN2_EXPORT\n#  define CPP_PINYIN2_EXPORT\n#endif\n").encode("utf-8"))
+    (base / "include" / "cpp-pinyin2" / "ext" / "c_api.h").write_bytes(('#pragma once\nextern "C" {\nint cppp2_version(void);\n}\n').encode("utf-8"))
+    (base / "tests" / "abi" / "expected_public_headers.txt").write_bytes(("# frozen\ncpp-pinyin2/core/Global.h\ncpp-pinyin2/core/PinyinGlobal.h\n"
+        "cpp-pinyin2/core/Types.h\ncpp-pinyin2/core/Version.h\ncpp-pinyin2/ext/c_api.h\n").encode("utf-8"))
+    (base / "cpp-pinyin2.pc.in").write_bytes(("Name: cpp-pinyin2\n").encode("utf-8"))
     # Realistic fixture: the real cpp-pinyin2Config.cmake.in names the package (it includes
     # cpp-pinyin2Targets.cmake). A fixture of `@PACKAGE_INIT@` alone made the new "the package face must
     # name its generation" rule look broken when the FIXTURE was the thing that was unrepresentative.
-    (base / "cpp-pinyin2Config.cmake.in").write_text(
-        '@PACKAGE_INIT@\ninclude("${CMAKE_CURRENT_LIST_DIR}/cpp-pinyin2Targets.cmake")\n',
-        encoding="utf-8", newline="")
-    (base / "src" / "Engine.cpp").write_text("namespace cpp_pinyin::v2 {}\n", encoding="utf-8", newline="")
+    (base / "cpp-pinyin2Config.cmake.in").write_bytes(('@PACKAGE_INIT@\ninclude("${CMAKE_CURRENT_LIST_DIR}/cpp-pinyin2Targets.cmake")\n').encode("utf-8"))
+    (base / "src" / "Engine.cpp").write_bytes(("namespace cpp_pinyin::v2 {}\n").encode("utf-8"))
     (base / "data" / "dialects" / "mandarin").mkdir(parents=True, exist_ok=True)
-    (base / "data" / "dialects" / "mandarin" / "dialect.json").write_text(
-        '{\n    "id":  "mandarin",\n    "min_library":  "2.0.0"\n}\n', encoding="utf-8", newline="")
+    (base / "data" / "dialects" / "mandarin" / "dialect.json").write_bytes(('{\n    "id":  "mandarin",\n    "min_library":  "2.0.0"\n}\n').encode("utf-8"))
 
 
 def self_test() -> int:
@@ -707,7 +696,7 @@ def self_test() -> int:
         types_h = base / "include" / "cpp-pinyin2" / "core" / "Types.h"
 
         def mutate_types(text: str) -> None:
-            types_h.write_text(text, encoding="utf-8", newline="")
+            types_h.write_bytes((text).encode("utf-8"))
 
         controls = [
             ("namespace carries the wrong generation",
@@ -733,28 +722,25 @@ def self_test() -> int:
              "is not on EXEMPT"),
             ("a public header missing from the frozen list",
              lambda: (base / "include" / "cpp-pinyin2" / "core" / "Extra.h")
-             .write_text(GOOD_HEADER.replace("Engine", "Extra"), encoding="utf-8", newline=""),
+             .write_bytes((GOOD_HEADER.replace("Engine", "Extra")).encode("utf-8")),
              "core/Extra.h"),
             ("macro prefix drift in the build",
              lambda: (base / "CMakeLists.txt")
-             .write_text(GOOD_CMAKE + 'set(X "CPP_PINYIN3_EXPORT")\n', encoding="utf-8", newline=""),
+             .write_bytes((GOOD_CMAKE + 'set(X "CPP_PINYIN3_EXPORT")\n').encode("utf-8")),
              "generation(s) [3]"),
             ("empty scan scope",
              lambda: [p.unlink() for p in sorted((base / "include" / "cpp-pinyin2").rglob("*.h"))],
              "no headers found"),
             ("the data floor is newer than the package",
              lambda: (base / "data" / "dialects" / "mandarin" / "dialect.json")
-             .write_text('{"min_library": "9.9.9"}', encoding="utf-8", newline=""),
+             .write_bytes(('{"min_library": "9.9.9"}').encode("utf-8")),
              "newer than the package version"),
             ("the compile-time version macros drifted from the package",
-             lambda: (base / "include" / "cpp-pinyin2" / "core" / "Version.h").write_text(
-                 "#pragma once\n#define CPP_PINYIN2_VERSION_MAJOR 3\n#define CPP_PINYIN2_VERSION_MINOR 0\n"
-                 "#define CPP_PINYIN2_VERSION_PATCH 0\n#define CPP_PINYIN2_VERSION_STRING \"3.0.0\"\n",
-                 encoding="utf-8", newline=""),
+             lambda: (base / "include" / "cpp-pinyin2" / "core" / "Version.h").write_bytes(("#pragma once\n#define CPP_PINYIN2_VERSION_MAJOR 3\n#define CPP_PINYIN2_VERSION_MINOR 0\n"
+                 "#define CPP_PINYIN2_VERSION_PATCH 0\n#define CPP_PINYIN2_VERSION_STRING \"3.0.0\"\n").encode("utf-8")),
              "a half-bump is the exact drift"),
             ("the CHANGELOG's newest heading names another version",
-             lambda: (base / "CHANGELOG.md").write_text(
-                 "# Changelog\n\n## [Unreleased] — 2.1.0（未发布）\n", encoding="utf-8", newline=""),
+             lambda: (base / "CHANGELOG.md").write_bytes(("# Changelog\n\n## [Unreleased] — 2.1.0（未发布）\n").encode("utf-8")),
              "newest heading says 2.1.0"),
             # The nine below close the bypasses an adversarial review found on 2026-10-14. Each one passed
             # the previous revision of this gate; they are the reason the namespace patterns now run on
@@ -779,7 +765,7 @@ def self_test() -> int:
              "opens `namespace cpp_pinyin::v2` 2 time(s)"),
             ("a public header with a non-.h extension",
              lambda: (base / "include" / "cpp-pinyin2" / "core" / "Extra.hpp")
-             .write_text(GOOD_HEADER, encoding="utf-8", newline=""),
+             .write_bytes((GOOD_HEADER).encode("utf-8")),
              "core/Extra.hpp"),
             ("a relative include into another generation",
              lambda: mutate_types(GOOD_HEADER.replace("<cpp-pinyin2/core/Global.h>",
@@ -790,11 +776,11 @@ def self_test() -> int:
                                                       "CPP_PINYIN_HDR(2, core/Global.h)")),
              "is not a plain <path>"),
             ("a package face whose body names another generation",
-             lambda: (base / "cpp-pinyin2.pc.in").write_text("Name: cpp-pinyin3\n", encoding="utf-8", newline=""),
+             lambda: (base / "cpp-pinyin2.pc.in").write_bytes(("Name: cpp-pinyin3\n").encode("utf-8")),
              "names generation(s) [3]"),
             ("an exempt file that grew a namespace",
              lambda: (base / "include" / "cpp-pinyin2" / "core" / "PinyinGlobal.h")
-             .write_text("namespace cpp_pinyin::v2\n{\n}\n", encoding="utf-8", newline=""),
+             .write_bytes(("namespace cpp_pinyin::v2\n{\n}\n").encode("utf-8")),
              "is on EXEMPT"),
             # Multi-generation controls: a file that lives in generation 3 must carry v3's tokens, and a
             # header whose namespace disagrees with its directory is exactly the "wrong generation"
@@ -836,9 +822,7 @@ def self_test() -> int:
         # A foreign generation's macro prefix inside a STRING is data. Without this rule the gate reports
         # its own self-test fixtures the moment it is landed -- measured in the landing sandbox.
         build_fixture(base)
-        (base / "include" / "cpp-pinyin2" / "core" / "Types.h").write_text(
-            GOOD_HEADER + 'inline const char *kName = "CPP_PINYIN3_EXPORT";\n',
-            encoding="utf-8", newline="")
+        (base / "include" / "cpp-pinyin2" / "core" / "Types.h").write_bytes((GOOD_HEADER + 'inline const char *kName = "CPP_PINYIN3_EXPORT";\n').encode("utf-8"))
         quoted = check(base).findings
         report_case("a foreign macro prefix inside a string literal is not a finding", not quoted,
                     f"findings={quoted}")
@@ -865,9 +849,8 @@ def self_test() -> int:
                         any("must read `## [2.0.0]" in finding for finding in tagged),
                         f"findings={tagged}")
             build_fixture(base)
-            (base / "CHANGELOG.md").write_text(
-                "# Changelog\n\nAll notable changes to this project are documented here.\n\n"
-                f"{released_form}\n", encoding="utf-8", newline="")
+            (base / "CHANGELOG.md").write_bytes(("# Changelog\n\nAll notable changes to this project are documented here.\n\n"
+                f"{released_form}\n").encode("utf-8"))
             after = check(base).findings
             report_case("a tagged release with the released heading stays green", not after,
                         f"findings={after}")

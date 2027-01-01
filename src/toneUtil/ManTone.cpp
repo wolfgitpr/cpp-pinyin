@@ -15,125 +15,192 @@ namespace cpp_pinyin::v2
     // is equivalent for every possible char16_t.
     static inline bool isAsciiLetter(const char16_t c) { return (c >= u'a' && c <= u'z') || (c >= u'A' && c <= u'Z'); }
 
-    // Pinyin initial -> Bopomofo initial, in the ORDER the reading splitter scans (zh/ch/sh before z/c/s, which is
-    // what makes the two-letter initials win). This table is the ONE place that order is written: `bpmfInitials` and
-    // `kPinyinInitials` below are both derived from it, because they used to be two hand-written copies of the same
-    // 21 keys in one file -- a pair that could only ever drift apart (2026-10-21, plan B3/C4).
-    struct InitialPair {
-        const char16_t *pinyin;
-        const char16_t *bopomofo;
+    // Pinyin initials in the order the reading splitter scans (zh/ch/sh before z/c/s, which is what makes the
+    // two-letter initials win). toneToInitials/toneToFinals and the bopomofo converter share this ONE order.
+    static constexpr std::array<const char16_t *, 21> kPinyinInitials = {
+        u"b", u"p", u"m", u"f",  u"d",  u"t",  u"n", u"l", u"g", u"k", u"h",
+        u"j", u"q", u"x", u"zh", u"ch", u"sh", u"r", u"z", u"c", u"s",
     };
-    static constexpr InitialPair kInitialTable[] = {
-        {u"b", u"\u3105"},  {u"p", u"\u3106"},  {u"m", u"\u3107"}, {u"f", u"\u3108"}, {u"d", u"\u3109"},
-        {u"t", u"\u310A"},  {u"n", u"\u310B"},  {u"l", u"\u310C"}, {u"g", u"\u310D"}, {u"k", u"\u310E"},
-        {u"h", u"\u310F"},  {u"j", u"\u3110"},  {u"q", u"\u3111"}, {u"x", u"\u3112"}, {u"zh", u"\u3113"},
-        {u"ch", u"\u3114"}, {u"sh", u"\u3115"}, {u"r", u"\u3116"}, {u"z", u"\u3117"}, {u"c", u"\u3118"},
-        {u"s", u"\u3119"},
-    };
+    static constexpr size_t kInitialCount = kPinyinInitials.size();
 
-    static constexpr size_t kInitialCount = sizeof(kInitialTable) / sizeof(kInitialTable[0]);
-
-    // The map, built once from the table above.
-    static const std::unordered_map<std::u16string, std::u16string> bpmfInitials = []
-    {
-        std::unordered_map<std::u16string, std::u16string> built;
-        built.reserve(kInitialCount);
-        for (const InitialPair &pair : kInitialTable) {
-            built.emplace(std::u16string(pair.pinyin), std::u16string(pair.bopomofo));
+    // Bopomofo is a spelling translation, not a final lookup on the raw tone3 surface: y/w spellings stand for
+    // i/u/ü, j/q/x + u stands for ü, and the contraction/zero-initial rules interact in a fixed order. This is a
+    // direct port of pypinyin 0.55's BOPOMOFO_REPLACE chain (style/bopomofo.py), the same authority K7 names.
+    // The old initial/final table lookup returned raw tone3 for every y/w syllable and rendered ju/qu/xu with
+    // ㄨ instead of ㄩ; keeping the ordered rewrite is what makes the whole syllable inventory agree with it.
+    static void replaceAll(std::u16string &text, const std::u16string_view from, const std::u16string_view to) {
+        size_t pos = 0;
+        while ((pos = text.find(from.data(), pos, from.size())) != std::u16string::npos) {
+            text.replace(pos, from.size(), to.data(), to.size());
+            pos += to.size();
         }
-        return built;
-    }();
+    }
 
-    // The same initials as an ordered array for the splitter's prefix scan, taken straight from the table so the
-    // scan order and the map cannot disagree.
-    static constexpr std::array<const char16_t *, kInitialCount> kPinyinInitials = []
-    {
-        std::array<const char16_t *, kInitialCount> ordered{};
-        for (size_t i = 0; i < kInitialCount; ++i) {
-            ordered[i] = kInitialTable[i].pinyin;
+    static bool beginsWith(const std::u16string &text, const std::u16string_view prefix) {
+        return text.size() >= prefix.size() && text.compare(0, prefix.size(), prefix.data(), prefix.size()) == 0;
+    }
+
+    static char16_t bopomofoUnit(const char16_t c) {
+        switch (c) {
+        case u'b':
+            return u'\u3105';
+        case u'p':
+            return u'\u3106';
+        case u'm':
+            return u'\u3107';
+        case u'f':
+            return u'\u3108';
+        case u'd':
+            return u'\u3109';
+        case u't':
+            return u'\u310A';
+        case u'n':
+            return u'\u310B';
+        case u'l':
+            return u'\u310C';
+        case u'g':
+            return u'\u310D';
+        case u'k':
+            return u'\u310E';
+        case u'h':
+            return u'\u310F';
+        case u'j':
+            return u'\u3110';
+        case u'q':
+            return u'\u3111';
+        case u'x':
+            return u'\u3112';
+        case u'Z':
+            return u'\u3113';
+        case u'C':
+            return u'\u3114';
+        case u'S':
+            return u'\u3115';
+        case u'r':
+            return u'\u3116';
+        case u'z':
+            return u'\u3117';
+        case u'c':
+            return u'\u3118';
+        case u's':
+            return u'\u3119';
+        case u'i':
+            return u'\u3127';
+        case u'u':
+            return u'\u3128';
+        case u'v':
+            return u'\u3129';
+        case u'a':
+            return u'\u311A';
+        case u'o':
+            return u'\u311B';
+        case u'e':
+            return u'\u311C';
+        case u'E':
+            return u'\u311D';
+        case u'\u00EA':
+            return u'\u311D';
+        case u'A':
+            return u'\u311E';
+        case u'I':
+            return u'\u311F';
+        case u'O':
+            return u'\u3120';
+        case u'U':
+            return u'\u3121';
+        case u'M':
+            return u'\u3122';
+        case u'N':
+            return u'\u3123';
+        case u'K':
+            return u'\u3124';
+        case u'G':
+            return u'\u3125';
+        case u'R':
+            return u'\u3126';
+        case u'2':
+            return u'\u02CA';
+        case u'3':
+            return u'\u02C7';
+        case u'4':
+            return u'\u02CB';
+        case u'0':
+            return u'\u02D9';
+        default:
+            return c;
         }
-        return ordered;
-    }();
+    }
 
-    // Pinyin final -> Bopomofo final
-    static const std::unordered_map<std::u16string, std::u16string> bpmfFinals = {
-        {u"a", u"\u311A"},         {u"o", u"\u311B"},          {u"e", u"\u311C"},          {u"eh", u"\u311D"},
-        {u"ai", u"\u311E"},        {u"ei", u"\u311F"},         {u"ao", u"\u3120"},         {u"ou", u"\u3121"},
-        {u"an", u"\u3122"},        {u"en", u"\u3123"},         {u"ang", u"\u3124"},        {u"eng", u"\u3125"},
-        {u"er", u"\u3126"},        {u"i", u"\u3127"},          {u"ia", u"\u3127\u311A"},   {u"io", u"\u3127\u311B"},
-        {u"ie", u"\u3127\u311C"},  {u"iai", u"\u3127\u311E"},  {u"iao", u"\u3127\u3120"},  {u"iu", u"\u3127\u3121"},
-        {u"ian", u"\u3127\u3122"}, {u"in", u"\u3127\u3123"},   {u"iang", u"\u3127\u3124"}, {u"ing", u"\u3127\u3125"},
-        {u"u", u"\u3128"},         {u"ua", u"\u3128\u311A"},   {u"uo", u"\u3128\u311B"},   {u"uai", u"\u3128\u311E"},
-        {u"ui", u"\u3128\u311F"},  {u"uan", u"\u3128\u3122"},  {u"un", u"\u3128\u3123"},   {u"uang", u"\u3128\u3124"},
-        {u"ong", u"\u3128\u3125"}, {u"v", u"\u3129"},          {u"ve", u"\u3129\u311C"},   {u"van", u"\u3129\u3122"},
-        {u"vn", u"\u3129\u3123"},  {u"iong", u"\u3129\u3125"},
-    };
+    static std::u16string pinyinToBopomofo(std::u16string text) {
+        if (text.empty())
+            return text;
 
-    // Bopomofo tone marks: 1=unmarked, 2=ˊ, 3=ˇ, 4=ˋ, 5=˙
-    static const char16_t bpmfToneMarks[] = {0, 0, u'\u02CA', u'\u02C7', u'\u02CB', u'\u02D9'};
+        // Same ordered rewrites as pypinyin's BOPOMOFO_REPLACE. Each step is intentionally separate: e.g.
+        // ong→ung must precede the y/w rules, and iu→v must precede ([iuv])n→\\1en.
+        if (text.size() == 2 && text[0] == u'm' && text[1] >= u'0' && text[1] <= u'9')
+            text.replace(0, 1, u"mu");
+        else if (text.size() == 2 && text[0] == u'n' && text[1] >= u'0' && text[1] <= u'9')
+            text[0] = u'N';
+        else if (text == u"r5")
+            text = u"er5";
 
-    static std::u16string pinyinToBopomofo(const std::u16string &tone3) {
-        if (tone3.empty())
-            return tone3;
-
-        // Extract tone number from end
-        int toneNum = 0;
-        std::u16string syllable = tone3;
-        if (!syllable.empty() && syllable.back() >= u'1' && syllable.back() <= u'5') {
-            toneNum = syllable.back() - u'0';
-            syllable.pop_back();
+        replaceAll(text, u"iu", u"iou");
+        replaceAll(text, u"ui", u"uei");
+        replaceAll(text, u"ong", u"ung");
+        if (!text.empty() && text[0] == u'y') {
+            if (text.size() >= 2 && text[1] == u'i')
+                text.erase(0, 1);
+            else
+                text[0] = u'i';
         }
-
-        if (syllable.empty())
-            return tone3;
-
-        // Try to match initial (longest first: zh, ch, sh are 2 chars)
-        std::u16string initial;
-        std::u16string final_part = syllable;
-
-        for (size_t len = 2; len >= 1; len--) {
-            if (syllable.size() >= len) {
-                auto prefix = syllable.substr(0, len);
-                auto it = bpmfInitials.find(prefix);
-                if (it != bpmfInitials.end()) {
-                    initial = it->second;
-                    final_part = syllable.substr(len);
-                    break;
-                }
-            }
+        if (!text.empty() && text[0] == u'w') {
+            if (text.size() >= 2 && text[1] == u'u')
+                text.erase(0, 1);
+            else
+                text[0] = u'u';
         }
+        replaceAll(text, u"iu", u"v");
+        if (text.size() >= 2 && (text[0] == u'j' || text[0] == u'q' || text[0] == u'x') && text[1] == u'u')
+            text[1] = u'v';
+        replaceAll(text, u"in", u"ien");
+        replaceAll(text, u"un", u"uen");
+        replaceAll(text, u"vn", u"ven");
+        if (beginsWith(text, u"zhi"))
+            text.replace(0, 3, u"Z");
+        else if (beginsWith(text, u"zh"))
+            text.replace(0, 2, u"Z");
+        if (beginsWith(text, u"chi"))
+            text.replace(0, 3, u"C");
+        else if (beginsWith(text, u"ch"))
+            text.replace(0, 2, u"C");
+        if (beginsWith(text, u"shi"))
+            text.replace(0, 3, u"S");
+        else if (beginsWith(text, u"sh"))
+            text.replace(0, 2, u"S");
+        if (text.size() >= 2 && text[1] == u'i' &&
+            (text[0] == u'z' || text[0] == u'c' || text[0] == u's' || text[0] == u'r'))
+            text.erase(1, 1);
 
-        // Handle standalone finals (no initial): zhi->zh+i, chi->ch+i, shi->sh+i, ri->r+i,
-        // zi->z+i, ci->c+i, si->s+i -- these have empty finals in bopomofo
-        if (!initial.empty() && final_part == u"i") {
-            // Check if this is zh/ch/sh/r/z/c/s + i (these use empty final)
-            auto initKey = syllable.substr(0, syllable.size() - final_part.size());
-            if (initKey == u"zh" || initKey == u"ch" || initKey == u"sh" || initKey == u"r" || initKey == u"z" ||
-                initKey == u"c" || initKey == u"s") {
-                final_part.clear();
-            }
-        }
+        replaceAll(text, u"ai", u"A");
+        replaceAll(text, u"ei", u"I");
+        replaceAll(text, u"ao", u"O");
+        replaceAll(text, u"ou", u"U");
+        replaceAll(text, u"ang", u"K");
+        replaceAll(text, u"eng", u"G");
+        replaceAll(text, u"an", u"M");
+        replaceAll(text, u"en", u"N");
+        replaceAll(text, u"er", u"R");
+        replaceAll(text, u"eh", u"E");
+        replaceAll(text, u"ie", u"iE");
+        replaceAll(text, u"ve", u"vE");
+        if (text.back() < u'0' || text.back() > u'4')
+            text.push_back(u'0');
+        if (text.back() == u'1')
+            text.pop_back();
 
-        // Map final
-        std::u16string bpmfFinal;
-        if (!final_part.empty()) {
-            auto it = bpmfFinals.find(final_part);
-            if (it != bpmfFinals.end()) {
-                bpmfFinal = it->second;
-            } else {
-                // Fallback: return original
-                return tone3;
-            }
-        }
-
-        // Build result: initial + final + tone mark
-        std::u16string result = initial + bpmfFinal;
-        if (toneNum >= 2 && toneNum <= 5) {
-            result += bpmfToneMarks[toneNum];
-        }
-        // Tone 1 has no mark in bopomofo
-
-        return result;
+        for (char16_t &unit : text)
+            unit = bopomofoUnit(unit);
+        return text;
     }
     // Direct-indexed tone diacritic lookup.
     // Maps tone diacritic char16_t -> (base vowel, tone digit).
@@ -199,6 +266,46 @@ namespace cpp_pinyin::v2
         return {0, 0};
     }
 
+    // Unicode has no precomposed m with macron/grave, so pypinyin stores m1/m4 as m plus a combining
+    // mark. Recognise the two-code-unit syllable at its base character instead of mistaking an unrelated
+    // precomposed letter for it. (U+1E0F is d-with-line-below, not m.)
+    static inline bool combiningNasalTone(const std::u16string &pinyin, const size_t at, char16_t &base,
+                                          char16_t &digit) {
+        if (at + 1 >= pinyin.size() || (pinyin[at] != u'm' && pinyin[at] != u'n'))
+            return false;
+        switch (pinyin[at + 1]) {
+        case 0x0304:
+            digit = u'1';
+            break;  // combining macron
+        case 0x0301:
+            digit = u'2';
+            break;  // combining acute
+        case 0x030C:
+            digit = u'3';
+            break;  // combining caron
+        case 0x0300:
+            digit = u'4';
+            break;  // combining grave
+        default:
+            return false;
+        }
+        base = pinyin[at];
+        return true;
+    }
+
+    namespace detail
+    {
+        bool containsManToneDiacritic(const std::u16string &pinyin) {
+            for (size_t i = 0; i < pinyin.size(); ++i) {
+                char16_t base = 0;
+                char16_t digit = 0;
+                if (combiningNasalTone(pinyin, i, base, digit) || lookupTone(pinyin[i]).base != 0)
+                    return true;
+            }
+            return false;
+        }
+    }  // namespace detail
+
     // A toneless style does not use neutral_tone_with_five (a neutral tone has no mark to write), and
     // the parameter is left unnamed to say so.
     std::u16string ManTone::toneToNormal(const std::u16string &pinyin, const bool v_to_u,
@@ -206,7 +313,15 @@ namespace cpp_pinyin::v2
         std::u16string result;
         result.reserve(pinyin.size());
 
-        for (const char16_t &ch : pinyin) {
+        for (size_t i = 0; i < pinyin.size(); ++i) {
+            const char16_t ch = pinyin[i];
+            char16_t base = 0;
+            char16_t digit = 0;
+            if (combiningNasalTone(pinyin, i, base, digit)) {
+                result += base;
+                ++i;
+                continue;
+            }
             if (isAsciiLetter(ch)) {
                 result += ch;
             } else {
@@ -250,13 +365,12 @@ namespace cpp_pinyin::v2
         return std::u16string(1, normal[0]);
     }
 
-    // The bopomofo style always uses the toned form; neither v_to_u nor neutral_tone_with_five takes
-    // part (the latter's 5 is not used).
+    // The bopomofo style always uses the toned form; neither v_to_u nor neutral_tone_with_five takes part.
+    // A neutral reading has no trailing tone digit after neutral_tone_with_five=false; the converter's own
+    // final rule then attaches its neutral dot, exactly as pypinyin's BOPOMOFO converter does.
     std::u16string ManTone::toneToBopomofo(const std::u16string &pinyin, bool /*v_to_u*/,
                                            bool /*neutral_tone_with_five*/) {
-        // First convert to tone3 format (e.g., "zhong1"), then map to bopomofo
-        const auto tone3 = toneToTone3(pinyin, false, true);
-        return pinyinToBopomofo(tone3);
+        return pinyinToBopomofo(toneToTone3(pinyin, false, false));
     }
 
     // INITIALS / FINALS / FINALS_TONE3: ported from pypinyin 0.55.0 (style/_utils.py, style/_constants.py,
@@ -370,7 +484,15 @@ namespace cpp_pinyin::v2
     std::u16string ManTone::toneToFinals(const std::u16string &pinyin, const bool v_to_u, bool) {
         std::u16string toneless;
         toneless.reserve(pinyin.size());
-        for (const char16_t ch : pinyin) {
+        for (size_t i = 0; i < pinyin.size(); ++i) {
+            const char16_t ch = pinyin[i];
+            char16_t base = 0;
+            char16_t digit = 0;
+            if (combiningNasalTone(pinyin, i, base, digit)) {
+                toneless += base;
+                ++i;
+                continue;
+            }
             const auto entry = lookupTone(ch);
             toneless += entry.base != 0 ? entry.base : ch;
         }
@@ -392,7 +514,14 @@ namespace cpp_pinyin::v2
             return finals;
 
         char16_t digit = 0;
-        for (const char16_t ch : pinyin) {
+        for (size_t i = 0; i < pinyin.size(); ++i) {
+            const char16_t ch = pinyin[i];
+            char16_t base = 0;
+            char16_t combinedDigit = 0;
+            if (combiningNasalTone(pinyin, i, base, combinedDigit)) {
+                digit = combinedDigit;
+                break;
+            }
             const auto entry = lookupTone(ch);
             if (entry.base != 0) {
                 digit = entry.digit;
@@ -410,35 +539,60 @@ namespace cpp_pinyin::v2
 
     std::u16string ManTone::toneToTone2(const std::u16string &pinyin, const bool v_to_u,
                                         const bool neutral_tone_with_five) {
+        // Move a raw tone3 suffix after its vowel first (hao3 -> ha3o), while leaving already-TONE2 and
+        // numeric spellings alone. Stored tone-marked readings pass through this unchanged.
+        const std::u16string prepared = tone2DigitsAfterVowel(pinyin);
         std::u16string result;
         // No reserve(): a 3-5 character reading fits the string's small buffer (7 char16_t on
         // libstdc++, 8 on MSVC), so reserving was a no-op call on every conversion. Omitting a
         // reserve can only ever cost a reallocation, never change the result.
+        // A neutral reading has no marked vowel at all. pypinyin's TONE2 with neutral_tone_with_five
+        // writes its 5 after the main vowel (men -> me5n, shang -> sha5ng, hng -> hn5g), not at the end.
+        // The old branch that tried to recognise a literal '5' from lookupTone was unreachable because
+        // that table only holds tones 1..4, so the option silently did nothing for TONE2.
+        bool hasExplicitTone = false;
 
-        for (const char16_t &ch : pinyin) {
+        for (size_t i = 0; i < prepared.size(); ++i) {
+            const char16_t ch = prepared[i];
+            char16_t base = 0;
+            char16_t nasalDigit = 0;
+            if (combiningNasalTone(prepared, i, base, nasalDigit)) {
+                result += base;
+                result += nasalDigit;
+                hasExplicitTone = true;
+                ++i;
+                continue;
+            }
             if (isAsciiLetter(ch)) {
                 result += ch;
             } else {
                 const auto entry = lookupTone(ch);
                 if (entry.base != 0) {
                     result += entry.base;
-                    if (!(!neutral_tone_with_five && entry.digit == u'5'))
-                        result += entry.digit;
+                    result += entry.digit;
+                    hasExplicitTone = true;
                 } else {
                     if (!v_to_u && ch == u'ü') {
                         result += u'v';
                         continue;
                     }
                     result += ch;
+                    // Any ASCII decimal digit is already a tone marker; never append another 5 after it.
+                    if (ch >= u'0' && ch <= u'9')
+                        hasExplicitTone = true;
                 }
             }
         }
+        if (!hasExplicitTone && neutral_tone_with_five)
+            return placeNeutralTone2Five(result);
         return result;
     }
 
 
     std::u16string ManTone::toneToTone3(const std::u16string &pinyin, const bool v_to_u,
                                         const bool neutral_tone_with_five) {
+        if (pinyin.empty())
+            return {};
         std::u16string result;
         // No reserve(): a 3-5 character reading fits the string's small buffer (7 char16_t on
         // libstdc++, 8 on MSVC), so reserving was a no-op call on every conversion. Omitting a
@@ -446,7 +600,16 @@ namespace cpp_pinyin::v2
 
         char16_t toneNumber = u'5';
 
-        for (const char16_t &ch : pinyin) {
+        for (size_t i = 0; i < pinyin.size(); ++i) {
+            const char16_t ch = pinyin[i];
+            char16_t base = 0;
+            char16_t nasalDigit = 0;
+            if (combiningNasalTone(pinyin, i, base, nasalDigit)) {
+                result += base;
+                toneNumber = nasalDigit;
+                ++i;
+                continue;
+            }
             if (isAsciiLetter(ch)) {
                 result += ch;
             } else {

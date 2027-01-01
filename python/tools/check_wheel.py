@@ -222,7 +222,9 @@ def expected_platform_tag() -> str:
     second implementation.
     """
     override = os.environ.get(PLATFORM_TAG_ENV, "").strip()
-    return override or sysconfig.get_platform().replace("-", "_").replace(".", "_")
+    if override:
+        return re.sub(r"[-.\s]+", "_", override.lower())
+    return sysconfig.get_platform().replace("-", "_").replace(".", "_")
 
 
 def elf_needed_libraries(data: bytes) -> List[str]:

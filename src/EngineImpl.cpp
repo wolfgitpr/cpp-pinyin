@@ -1,5 +1,6 @@
 #include "EngineImpl.h"
 #include "Utf8Conv.h"
+#include "toneUtil/ManToneUtil.h"
 
 #include <algorithm>
 #include <cassert>
@@ -66,32 +67,71 @@ namespace cpp_pinyin::v2
             }
         }
 
+        // toneConverter's normalization probe separates the two built-ins (ManTone rewrites zhi4 to tone
+        // marks; CanTone is identity), but identity alone does not imply trailing-digit data: a third-party
+        // dialect may keep the default identity normalizer while storing tone-marked tables (the shipped
+        // demo plugin does exactly that). Look for positive evidence of a tone-marked vowel/nasal, not
+        // merely any non-ASCII unit: a legitimate trailing-digit dialect may spell ü/ê or use 6..9 tones,
+        // and an unrelated high code unit must never flip its whole structured-reading codec. Built-in
+        // Cantonese (ASCII digits) and identity dialects with tone digits stay on trailingDigit.
+        if (m_notation == detail::ToneNotation::trailingDigit) {
+            bool hasToneMarkedReading = false;
+            for (const auto &bucket : m_wordValues) {
+                for (const auto &reading : bucket) {
+                    if (detail::containsManToneDiacritic(reading)) {
+                        hasToneMarkedReading = true;
+                        break;
+                    }
+                }
+                if (hasToneMarkedReading)
+                    break;
+            }
+            if (hasToneMarkedReading) {
+                m_notation = detail::ToneNotation::toneMarked;
+                m_readings = detail::ReadingTable(m_notation);
+            }
+        }
+
         // The shipped user_dict.txt is optional: a distribution may ship without one,
         // and that must not make the engine unusable.
         const auto userPath = m_dictDir / "user_dict.txt";
-        std::error_code ec;
-        // Absent stays silent (a distribution may ship without one). Present must be usable:
-        // a path that exists but is not a regular file is a loud failure, because POSIX opens a
-        // directory happily while Windows refuses -- without this the two platforms disagreed
-        // (board-only failure of tests/cpp/test_bug_regression.cpp:326, rounds 45-54).
-        const bool isRegularFile = std::filesystem::is_regular_file(userPath, ec);
-        if (std::filesystem::exists(userPath, ec) && !isRegularFile) {
+        std::error_code dirEc;
+        const std::filesystem::file_status dirStatus = std::filesystem::status(m_dictDir, dirEc);
+        const bool dialectDirOnDisk = std::filesystem::is_directory(dirStatus);
+        std::error_code probeEc;
+        const std::filesystem::file_status userStatus = std::filesystem::status(userPath, probeEc);
+        const bool absent = probeEc == std::errc::no_such_file_or_directory || probeEc == std::errc::not_a_directory;
+        if (probeEc && !absent) {
             if (!m_lastError.empty())
                 m_lastError += ", ";
-            m_lastError += "user dict is not a regular file: " + userPath.string();
-        } else if (isRegularFile) {
+            m_lastError += "cannot inspect user dict path: " + userPath.string();
+        } else if (std::filesystem::is_regular_file(userStatus)) {
             loadUserDict(userPath, true);
+        } else {
+            if (std::filesystem::exists(userStatus)) {
+                // Present but not a regular file is loud: POSIX opens a directory happily while Windows
+                // refuses, and an embedded fallback must not hide it either.
+                if (!m_lastError.empty())
+                    m_lastError += ", ";
+                m_lastError += "user dict is not a regular file: " + userPath.string();
+            } else if (!dialectDirOnDisk && hasEmbeddedTable(userPath)) {
+                // Embedded fallback supplies the optional layer only when the dialect directory itself is
+                // absent (required tables are then embedded too). A real on-disk dialect directory stays
+                // authoritative: if it has no user_dict.txt, the optional layer is simply empty, exactly as
+                // in a non-embedded build. Otherwise a partial real directory would silently mix in the
+                // shipped user overrides from a different data generation.
+                loadUserDict(userPath, true);
+            }
         }
 
-        // Built once every phrase layer is in place; rebuildPhrases() redoes it whenever a user
-        // dictionary changes that layer at runtime.
+        // Build the packed index for the tables already loaded. Runtime user/traditional reloads go through
+        // replacePhrases(), which rebuilds this index and the prepared cells for the candidate before commit.
         rebuildPhraseIndex();
 
-        // The structure of every reading, now that both tables are final (S6). Moved out of the query
-        // path, where building it per reading cost 4x (see applyTone()). Each layer is walked exactly
-        // once here: the user-dictionary load above runs rebuildPhrases(), whose preparation step is
-        // skipped while the engine is still constructing (m_ready is false), because this is the call
-        // that covers that case -- including a distribution that ships no user_dict.txt at all.
+        // The structure of every reading, now that both tables are final (S6). Moved out of the query path,
+        // where building it per reading cost 4x (see applyTone()). This pass also covers a distribution with
+        // no user_dict.txt. An optional user load above may already have prepared phrase cells through
+        // replacePhrases(); ReadingTable::prepare caches by reading, so this walk only reuses those entries.
         prepareWordReadings();
         preparePhraseReadings();
 

@@ -56,16 +56,64 @@ def test_the_platform_tag_is_never_any(setup_module) -> None:
 def test_an_explicit_plat_name_wins_over_the_host_tag(setup_module) -> None:
     command = make_command(setup_module)
     command.plat_name = "manylinux_2_28_x86_64"
+    command.plat_name_supplied = True
     assert command.get_tag()[2] == "manylinux_2_28_x86_64"
 
 
 def test_a_dashed_plat_name_is_normalised(setup_module) -> None:
     command = make_command(setup_module)
     command.plat_name = "macosx-11.0-arm64"
+    command.plat_name_supplied = True
     assert command.get_tag()[2] == "macosx_11_0_arm64"
 
 
 def test_without_an_override_the_host_tag_is_used(setup_module) -> None:
     command = make_command(setup_module)
-    command.plat_name = None
     assert command.get_tag()[2] == setup_module.platform_tag()
+
+
+def test_the_documented_environment_override_reaches_a_real_finalized_command(setup_module, monkeypatch) -> None:
+    # make_command() runs the real finalize_options(), which fills plat_name from the host. The override
+    # must still win for that unset host-filled value; the old code never reached platform_tag() here.
+    monkeypatch.setenv("CPP_PINYIN_PLATFORM_TAG", "manylinux_2_28_x86_64")
+    command = make_command(setup_module)
+    assert command.plat_name_supplied is False
+    assert command.get_tag() == ("py3", "none", "manylinux_2_28_x86_64")
+
+
+def test_explicit_plat_name_beats_the_environment_override(setup_module, monkeypatch) -> None:
+    monkeypatch.setenv("CPP_PINYIN_PLATFORM_TAG", "manylinux_2_28_x86_64")
+    command = make_command(setup_module)
+    command.plat_name = "macosx-11.0-arm64"
+    command.plat_name_supplied = True
+    assert command.get_tag() == ("py3", "none", "macosx_11_0_arm64")
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("manylinux-2_28.x86_64", "manylinux_2_28_x86_64"),
+        ("macosx-11.0-arm64", "macosx_11_0_arm64"),
+        ("  ManyLinux_2_28.X86_64  ", "manylinux_2_28_x86_64"),
+        ("win AMD64", "win_amd64"),
+    ],
+)
+def test_a_dashed_dotted_or_uppercase_environment_override_is_normalised(
+    setup_module, monkeypatch, raw, expected
+) -> None:
+    # The environment path used to return the raw string while only --plat-name normalised. A dash or dot
+    # then entered the wheel Tag/filename as an invalid platform component.
+    monkeypatch.setenv("CPP_PINYIN_PLATFORM_TAG", raw)
+    command = make_command(setup_module)
+    assert command.get_tag() == ("py3", "none", expected)
+    # The wheel checker mirrors the same rule, so it cannot accept the malformed alternative.
+    checker = load_checker()
+    assert checker.expected_platform_tag() == expected
+
+
+def load_checker():
+    path = pathlib.Path(__file__).resolve().parents[1] / "tools" / "check_wheel.py"
+    spec = importlib.util.spec_from_file_location("cpp_pinyin2_check_wheel_under_test", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
