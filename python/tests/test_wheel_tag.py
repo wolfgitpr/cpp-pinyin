@@ -13,6 +13,9 @@ Two things were worth pinning:
 
 import importlib.util
 import pathlib
+import shutil
+import subprocess
+import sys
 
 import pytest
 
@@ -117,3 +120,41 @@ def load_checker():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def test_licences_are_staged_for_real_setup_execution_but_not_on_import(tmp_path) -> None:
+    """A clean macOS wheel lacked both licences when staging ran only in bdist_wheel.finalize_options.
+
+    setuptools has already collected license_files by then. Staging at import fixed the wheel but made
+    read-only imports write into the tree. Exercise both halves in an isolated mini checkout: importing
+    the module as a non-main name must not create anything, while running setup.py as __main__ (the way
+    setuptools.build_meta does) must stage the root licence bytes before setup() is called.
+    """
+    root = tmp_path / "repo"
+    package = root / "python"
+    (package / "cpp_pinyin2").mkdir(parents=True)
+    (package / "cpp_pinyin2" / "_version.py").write_text('__version__ = "0.0.0"\n', encoding="utf-8")
+    sources = {"LICENSE": b"root licence bytes", "THIRD_PARTY_NOTICES.md": b"root notice bytes"}
+    for name, payload in sources.items():
+        (root / name).write_bytes(payload)
+    setup_copy = package / "setup.py"
+    shutil.copyfile(SETUP, setup_copy)
+
+    spec = importlib.util.spec_from_file_location("setup_import_must_not_stage", setup_copy)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    assert callable(module.stage_licence_files)
+    for name in sources:
+        assert not (package / name).exists(), "importing setup.py wrote a licence into the source tree"
+
+    completed = subprocess.run(
+        [sys.executable, "setup.py", "--name"],
+        cwd=package,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert completed.returncode == 0, completed.stderr
+    assert completed.stdout.strip().splitlines()[-1] == "cpp-pinyin2"
+    for name, payload in sources.items():
+        assert (package / name).read_bytes() == payload

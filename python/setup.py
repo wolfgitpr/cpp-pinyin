@@ -84,9 +84,6 @@ class BDistWheel(bdist_wheel):
     """
 
     def finalize_options(self) -> None:
-        # Packaging is the only command that needs the root licence files staged beside setup.py. Doing
-        # it at import time made `import setup` (and test collection) write into the source tree.
-        stage_licence_files()
         super().finalize_options()
         self.root_is_pure = True
 
@@ -130,6 +127,14 @@ def stage_licence_files() -> None:
         target = Path(__file__).resolve().parent / licence
         if source.is_file():
             target.write_bytes(source.read_bytes())
+
+
+# Stage before setup() builds Distribution/manifest/license_files. Doing it in BDistWheel.finalize_options
+# is too late on a clean macOS checkout (the wheel reached CI without either licence, 2027-01-01); doing
+# it unconditionally at import made a test import write into the source tree. PEP 517 executes this file
+# with __name__ == "__main__" (setuptools.build_meta.run_setup), so gate the write on real execution.
+if __name__ == "__main__":
+    stage_licence_files()
 
 
 setup(
