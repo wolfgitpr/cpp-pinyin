@@ -7,7 +7,7 @@
 - **三种形态共用一个引擎与同一份 C ABI**：C++ 库（CMake）、Python 包、C# 包；C 也可直接包含 `include/cpp-pinyin2/ext/c_api.h`。
 - **平台**（详见 `docs/STABILITY.md` §0.1、`docs/RELEASE_CHECKLIST.md` §6）：Windows x64 已实测（含 wheel/nupkg，CI windows 腿运行 `InstallConsumerSmoke`）；Linux x86_64/aarch64 可构建且有 CI 构建与 `linux`/`linux-sanitizers` 腿；macOS 在 CI 构建轮子、做装机冒烟并跑全量 `ctest`（含 `python/tools/ci_macos_verify.sh`），但 `release_prep` 不产 macOS 轮子 ⇒ 别读成“有发布用 macOS 包”。
 - **词典必须能被找到**：库本体**没有**默认词典路径，`Engine::open(registry, dictDir, id)` / `cppp2_open(..., dict_dir, ...)` 必须显式传目录。C++ `find_package` 导出 `CPP_PINYIN2_DICT_DIR`（`share/cpp-pinyin2/dict`）；源码构建显式给出词典目录；Python/C# 包装层默认用包内副本。`CPP_PINYIN2_DICT_DIR` 环境变量只被包装层与示例读取，且不预先校验——设错要让库报出“哪个目录、哪个文件”，不要静默回退。
-- **单文件部署**：`-DCPP_PINYIN2_EMBED_DICTS=ON`（或 `=mandarin` 只嵌一个方言）让 `tools/embed_dialects.py` 把表编进库；请求路径不存在时用内置副本回答，**磁盘上的真文件优先**。直接链库、又没有 CMake 包/pc 文件的宿主还可调 `cppp2_dict_dir_candidate()`。
+- **单文件部署**：`-DCPP_PINYIN2_EMBED_DICTS=ON`（或 `=mandarin` 只嵌一个方言）让 `tools/embed_dialects.py` 把表编进库。必需表按缺失路径回退到内置副本；可选用户层只在整个方言目录不存在时才用内置副本。**真实磁盘方言目录是权威的**：目录存在但缺少 `user_dict.txt` 时就是空用户层，不混入出厂覆盖。直接链库、又没有 CMake 包/pc 文件的宿主还可调 `cppp2_dict_dir_candidate()`。
 
 ## 1. C++ / CMake
 
@@ -97,7 +97,7 @@ Chinese above, English below; the two halves correspond one to one. **Scope:** t
 - **Three surfaces share one engine and one C ABI**: the C++ library (CMake), the Python package and the C# package; C can also include `include/cpp-pinyin2/ext/c_api.h` directly.
 - **Platforms** (details in `docs/STABILITY.md` §0.1 and `docs/RELEASE_CHECKLIST.md` §6): Windows x64 is measured end to end (wheels / nupkg; the CI windows leg runs `InstallConsumerSmoke`); Linux x86_64/aarch64 builds and has CI build plus `linux` / `linux-sanitizers` legs; macOS builds its wheel, runs the install smoke and full `ctest` in CI (including `python/tools/ci_macos_verify.sh`), but `release_prep` produces no macOS wheel — do not read that as "a macOS package can be released".
 - **Dictionaries must be findable**: the library has **no** implicit dictionary path; `Engine::open(registry, dictDir, id)` and `cppp2_open(..., dict_dir, ...)` always take one. `find_package` exports `CPP_PINYIN2_DICT_DIR` (`share/cpp-pinyin2/dict`); a source build is given the directory explicitly; the Python and C# packages carry a copy. The `CPP_PINYIN2_DICT_DIR` environment variable is read only by wrappers and examples and is not pre-validated — a wrong value must make the library name the directory/file that failed rather than fall back silently.
-- **Single-file deployment**: `-DCPP_PINYIN2_EMBED_DICTS=ON` (or `=mandarin` for one dialect) lets `tools/embed_dialects.py` compile the tables into the library; a requested path that does not exist is answered from the embedded copy, while **real files on disk always win**. A host linking the library directly without CMake/pc files can also call `cppp2_dict_dir_candidate()`.
+- **Single-file deployment**: `-DCPP_PINYIN2_EMBED_DICTS=ON` (or `=mandarin` for one dialect) lets `tools/embed_dialects.py` compile the tables into the library. Required tables fall back when their path is missing; the optional user layer uses the embedded copy only when the whole dialect directory is absent. **A real on-disk dialect directory is authoritative**: if it exists without `user_dict.txt`, the user layer is empty rather than mixed with the shipped overrides. A host linking the library directly without CMake/pc files can also call `cppp2_dict_dir_candidate()`.
 
 ## 1. C++ / CMake
 

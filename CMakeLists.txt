@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.17)
-# 2.0.0 is the released v2 line (tag v2.0.0). This line is the single authority for the version;
+# 2.0.1 is the current released v2 line (tag v2.0.1). This line is the single authority for the version;
 # every other document points here instead of repeating the number (D32/D34).
-project(cpp-pinyin2 VERSION 2.0.0 LANGUAGES CXX)
+project(cpp-pinyin2 VERSION 2.0.1 LANGUAGES CXX)
 
 # Expose dictionary source directory for FetchContent consumers
 set(CPP_PINYIN2_DICT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/data/dialects" CACHE PATH
@@ -234,9 +234,10 @@ set(_src ${CPP_PINYIN2_SOURCES} ${CPP_PINYIN2_HEADERS})
 # ON           : every dialect under data/dialects is compiled into the library.
 # <list>       : only those dialects, e.g. -DCPP_PINYIN2_EMBED_DICTS="mandarin".
 #
-# An embedded build answers a table request by its last two components when the requested path does not exist,
-# so the host may pass any root -- including one that is not there. A path that DOES exist always wins: an
-# embedded copy must never shadow a real resource directory.
+# An embedded build answers a required table request by its last two components when the requested path does
+# not exist, so the host may pass any root -- including one that is not there. The optional user layer falls
+# back only when the whole dialect directory is absent: a real directory (with or without user_dict.txt) wins
+# as a unit, and an absent optional file there means an empty user layer rather than a mixed-generation one.
 # ----------------------------------
 set(CPP_PINYIN2_EMBED_DICTS "OFF" CACHE STRING
         "Embed the dictionary tables into the library: OFF, ON, or a ';'-separated list of dialect names")
@@ -266,7 +267,17 @@ if (NOT "${CPP_PINYIN2_EMBED_DICTS}" STREQUAL "OFF" AND NOT "${CPP_PINYIN2_EMBED
     set_source_files_properties("${_embed_generated}" PROPERTIES
             INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/src/dict")
     # Exactly one definition of findEmbeddedTable() may be linked: the generated one replaces the stub.
-    list(FILTER _src EXCLUDE REGEX "/src/dict/EmbeddedTables\\.cpp$")
+    # REMOVE_ITEM uses the exact relative spelling in CPP_PINYIN2_SOURCES; the former regex required a
+    # leading slash and therefore never matched, so an embedded configure compiled both definitions and
+    # failed at link time with "multiple definition of findEmbeddedTable".
+    list(REMOVE_ITEM _src src/dict/EmbeddedTables.cpp)
+    # The generated TU is produced at configure time. Without configure dependencies a normal incremental
+    # build kept linking the old embedded tables after data files or the generator changed. Re-run configure
+    # when either changes; configured builds then regenerate the TU before relinking.
+    file(GLOB _embed_inputs CONFIGURE_DEPENDS LIST_DIRECTORIES FALSE
+            "${CMAKE_CURRENT_SOURCE_DIR}/data/dialects/*/*")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/embed_dialects.py" ${_embed_inputs})
     set(_cpp_pinyin_embedded 1)
 endif ()
 
@@ -679,6 +690,77 @@ if (CPP_PINYIN2_INSTALL)
     set(CPP_PINYIN2_PC_LIBS_PRIVATE "")
     foreach (_cpp_pinyin2_dl_lib IN LISTS CMAKE_DL_LIBS)
         string(APPEND CPP_PINYIN2_PC_LIBS_PRIVATE " -l${_cpp_pinyin2_dl_lib}")
+    endforeach ()
+
+    # Relocatable .pc paths. The old template always climbed two levels from ${pcfiledir}, which is only
+    # right when libdir is one component deep ("lib" or "lib64"). Debian multiarch installs the file under
+    # lib/x86_64-linux-gnu/pkgconfig, so the prefix became /usr/lib and every derived path was wrong.
+    # Compute the climb from the real install libdir, and honour GNUInstallDirs for the other directories
+    # too (the template used to hardcode include/ and bin/). The default layout expands to the same strings
+    # as before; an absolute libdir keeps the configured prefix because it cannot be relocated by pcfiledir.
+    set(_cpp_pinyin2_pc_libdir_normalized "${CMAKE_INSTALL_LIBDIR}")
+    if (IS_ABSOLUTE "${CMAKE_INSTALL_LIBDIR}")
+        set(CPP_PINYIN2_PC_PREFIX "${CMAKE_INSTALL_PREFIX}")
+    else ()
+        # Normalise lexically before counting components. Collapsing separators first avoids CMake's
+        # list() dropping empty elements, then "." disappears and "x/.." cancels. Counting raw segments
+        # made ./lib, lib//, lib/. and lib/../lib64 climb one or two levels too far.
+        file(TO_CMAKE_PATH "${CMAKE_INSTALL_LIBDIR}" _cpp_pinyin2_pc_libdir)
+        string(REGEX REPLACE "/+" "/" _cpp_pinyin2_pc_libdir "${_cpp_pinyin2_pc_libdir}")
+        string(REGEX REPLACE "^/" "" _cpp_pinyin2_pc_libdir "${_cpp_pinyin2_pc_libdir}")
+        string(REGEX REPLACE "/$" "" _cpp_pinyin2_pc_libdir "${_cpp_pinyin2_pc_libdir}")
+        set(_cpp_pinyin2_pc_stack "")
+        string(REPLACE "/" ";" _cpp_pinyin2_pc_parts "${_cpp_pinyin2_pc_libdir}")
+        foreach (_cpp_pinyin2_pc_part IN LISTS _cpp_pinyin2_pc_parts)
+            if (_cpp_pinyin2_pc_part STREQUAL "" OR _cpp_pinyin2_pc_part STREQUAL ".")
+                continue()
+            elseif (_cpp_pinyin2_pc_part STREQUAL "..")
+                list(LENGTH _cpp_pinyin2_pc_stack _cpp_pinyin2_pc_stack_len)
+                if (_cpp_pinyin2_pc_stack_len GREATER 0)
+                    list(GET _cpp_pinyin2_pc_stack -1 _cpp_pinyin2_pc_last)
+                    if (NOT _cpp_pinyin2_pc_last STREQUAL "..")
+                        list(REMOVE_AT _cpp_pinyin2_pc_stack -1)
+                    else ()
+                        list(APPEND _cpp_pinyin2_pc_stack "..")
+                    endif ()
+                else ()
+                    list(APPEND _cpp_pinyin2_pc_stack "..")
+                endif ()
+            else ()
+                list(APPEND _cpp_pinyin2_pc_stack "${_cpp_pinyin2_pc_part}")
+            endif ()
+        endforeach ()
+        list(LENGTH _cpp_pinyin2_pc_stack _cpp_pinyin2_pc_lib_depth)
+        if (_cpp_pinyin2_pc_lib_depth EQUAL 0)
+            set(_cpp_pinyin2_pc_libdir_normalized ".")
+        else ()
+            string(REPLACE ";" "/" _cpp_pinyin2_pc_libdir_normalized "${_cpp_pinyin2_pc_stack}")
+        endif ()
+        math(EXPR _cpp_pinyin2_pc_depth "${_cpp_pinyin2_pc_lib_depth} + 1")  # libdir components + pkgconfig
+        set(_cpp_pinyin2_pc_up "")
+        foreach (_cpp_pinyin2_pc_i RANGE 1 ${_cpp_pinyin2_pc_depth})
+            string(APPEND _cpp_pinyin2_pc_up "../")
+        endforeach ()
+        string(REGEX REPLACE "/$" "" _cpp_pinyin2_pc_up "${_cpp_pinyin2_pc_up}")
+        set(CPP_PINYIN2_PC_PREFIX "\${pcfiledir}/${_cpp_pinyin2_pc_up}")
+    endif ()
+    foreach (_cpp_pinyin2_pc_item IN ITEMS BINDIR INCLUDEDIR LIBDIR DATADIR)
+        if (_cpp_pinyin2_pc_item STREQUAL "BINDIR")
+            set(_cpp_pinyin2_pc_value "${CMAKE_INSTALL_BINDIR}")
+        elseif (_cpp_pinyin2_pc_item STREQUAL "INCLUDEDIR")
+            set(_cpp_pinyin2_pc_value "${CMAKE_INSTALL_INCLUDEDIR}")
+        elseif (_cpp_pinyin2_pc_item STREQUAL "LIBDIR")
+            set(_cpp_pinyin2_pc_value "${_cpp_pinyin2_pc_libdir_normalized}")
+        else ()
+            set(_cpp_pinyin2_pc_value "${CMAKE_INSTALL_DATADIR}")
+        endif ()
+        if (IS_ABSOLUTE "${_cpp_pinyin2_pc_value}")
+            set(CPP_PINYIN2_PC_${_cpp_pinyin2_pc_item} "${_cpp_pinyin2_pc_value}")
+        elseif (_cpp_pinyin2_pc_item STREQUAL "LIBDIR" AND _cpp_pinyin2_pc_value STREQUAL ".")
+            set(CPP_PINYIN2_PC_${_cpp_pinyin2_pc_item} "\${prefix}")
+        else ()
+            set(CPP_PINYIN2_PC_${_cpp_pinyin2_pc_item} "\${prefix}/${_cpp_pinyin2_pc_value}")
+        endif ()
     endforeach ()
 
     # Configure the .pc file

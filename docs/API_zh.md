@@ -202,7 +202,8 @@ std::u16string utf8strToU16str(const std::string &utf8);
 - 只有形如 `TONE3` / `FINALS_TONE3`（以声调数字结尾）的读音会被改写；其它风格原样返回。连读只发生在 `failure_kind == Ok` 的连续行内；失败行（标点、ASCII）是边界。
 - `ToneSandhiPass` (`core/ToneSandhi.h`) 由 `Dialect::toneSandhi` 声明，默认 `None`；目前只有普通话声明 `Mandarin`，粤语保持 `None`。所以 `cppp2_apply_tone_sandhi(engine, result, opts, &changed)` 需要引擎：未声明变调的方言返回 `CPPP2_ERR_INVALID_ARG`，一行都不改，并在提供 `out_changed` 时写 `0`。将来新增方言的变调以新符号 `cppp2_apply_<dialect>_sandhi` 提供，绝不改现有签名。
 - `applyMandarinToneSandhi` 仅适用于普通话结果：它接收的 `Result` 不带方言信息，直接应用普通话规则，调用方不得传入粤语或其它方言的结果。
-- C 面该入口只刷新 `rendered`；`cppp2_syllable::tone` 保持词表原值，C 调用方从 `rendered` 读取新声调。
+- C++ 自由函数是单次原地改写：它没有私有词法基线，重复调用会把已改写的声调当成原调再处理。C 入口不同，其结果 owner 保留查询原始行：固定选项集重复调用幂等，`out_changed` 只统计本次新发布的改写，关闭或缩减规则不会撤销先前的输出。
+- C 面该入口只刷新 `rendered`；`cppp2_syllable::tone` 保持词表原值，C 调用方从 `rendered` 读取新声调。`rendered` 归库所有：只读，不要自行改写或替换。
 - 与 pypinyin 的 `tone_sandhi` 相比，本库按规则原文实现：pypinyin 的三声处理对 `老鼠` 不生效，且缺少「一 + 数字/一 → 一声」例外。
 
 ## 10. C ABI

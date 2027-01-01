@@ -9,6 +9,44 @@ commands that produced them and the honest boundaries ("unverified until CI") li
 `docs/REQUIREMENTS.md` (frozen acceptance). Numbers are quoted there and are deliberately **not** copied here,
 so they cannot drift apart.
 
+## [2.0.1] — 2027-01-01
+
+Version 2.0.1 is a backward-compatible correctness and test-infrastructure patch on the 2.x line.
+The C++ headers, C ABI signatures, dialect plugin surface, and package names are unchanged.
+
+### Fixed
+
+- **Mandarin readings:** standalone `m1`/`m4` now store and render the real decomposed
+  `m + U+0304` / `m + U+0300` nasal readings instead of the unrelated `U+1E0F` (`ḏ`);
+  BOPOMOFO and every other style round-trip them correctly. TONE2 places a neutral `5` after the
+  main vowel (`me5n`, `sha5ng`, `ha5o`, `hn5g`), ignores empty input and existing tone digits,
+  and still accepts raw tone3 spellings.
+- **C ABI:** `cppp2_apply_tone_sandhi` keeps a result's original rows, so repeating fixed options
+  is idempotent and disabling or shrinking rules never rolls published tones back. C++ callers
+  now get an explicit single-pass contract. `cppp2_render_syllable` reads the engine's resolved
+  notation, so identity-normalized plugin dialects keep their trailing-digit readings while
+  tone-marked plugin tables still render correctly without a stored `spelling`.
+- **Dictionaries and reloads:** a failed reload is transactional, embedded tables no longer
+  resurrect built-in readings after a clear, and an existing on-disk dialect directory without
+  `user_dict.txt` keeps an empty user layer instead of mixing in embedded overrides. Runtime
+  phrase-index overflow preserves structured readings through the hash fallback.
+- **Manifest and packaging:** `min_library` is read from a strict top-level JSON string with
+  escape decoding; malformed JSON, duplicate keys and trailing garbage are refused. Platform
+  tags and pkg-config fallback paths are normalized, Python preflight accepts BOM and ASCII
+  whitespace consistently, and the C# loader prefers the recorded native stem everywhere before
+  trying its one prefix alias.
+- **Diagnostics:** an empty benchmark comparison now fails instead of reporting success, noisy
+  bands are printed as multiplicative intervals, and wheel import no longer stages licence files
+  as an import side effect.
+
+### Tests and documentation
+
+- Added a 1,561-reading × 23-output style/flag matrix, held-out complex-phrase goldens, and
+  human-adjudicated corrections to pypinyin oracle disagreements. The latter explicitly keeps
+  confirmed engine dictionary gaps out of passing expectations.
+- Synchronized public docs and source comments with the embedded-user, codec, sandhi and
+  transactional-loading contracts; removed an unreferenced private phrase-rebuild wrapper.
+
 ## [2.0.0] — 2026-10-30
 
 > **2.0.0 已发布**，tag `v2.0.0`。下面这一节就是 2.0.0 的完整说明；上面的标题就是已发布后的形态（方括号版本号加日期）。

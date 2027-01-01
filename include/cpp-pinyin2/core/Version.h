@@ -15,11 +15,11 @@
 
 #define CPP_PINYIN2_VERSION_MAJOR 2
 #define CPP_PINYIN2_VERSION_MINOR 0
-#define CPP_PINYIN2_VERSION_PATCH 0
+#define CPP_PINYIN2_VERSION_PATCH 1
 
 // String form. Keep in step with the numbers above: the same gate compares it, so a half-edit
 // ("bump MAJOR, forget the string") is red rather than silently reported by `cppp2_version()`.
-#define CPP_PINYIN2_VERSION_STRING "2.0.0"
+#define CPP_PINYIN2_VERSION_STRING "2.0.1"
 
 // `#if CPP_PINYIN2_VERSION_AT_LEAST(2, 1, 0)` -- the reason this header exists. Integer comparison,
 // no strings, works in the preprocessor everywhere. No `ULL` suffix, so the same spelling is legal

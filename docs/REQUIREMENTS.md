@@ -27,7 +27,7 @@
 | **K3** 单字读音 | 取 `word.txt` 中**顺序第 0 个**为默认读音（无频率/权重）；候选去重保首次出现顺序；查不到则 `failure_kind != Ok`、`rendered == text`。实现：`EngineImpl::applyTone()`、`EngineImpl::defaultReadings()`。 |
 | **K4** 多音字判定（宽词首查找闸门） | `isPolyphonic` 回答查询窗口的**宽松词首查找闸门**是否标记首字符：内置 `phrases_map.txt` 起点位图 OR 用户短语键起点位图。它**不是** `word.txt` 的读音数判定，也**不严格等于**“存在以该字开头的词组”（如 `银` 开 `银行` 但闸门为 false，`行` 为 true），且不做繁简归一（`發` false、`发` true）。回归见 `tests/cpp/test_engine_dialect.cpp` 的 n15 用例。 |
 | **K5** 四方向滑动窗口 | 长度 4→2 递减；每轮依次试 ①②③④；任一命中即**停止整个窗口搜索**；命中后**覆盖** `offset..offset+len-1`（允许覆盖先前结论，**不得顺手修正**）。实现：`EngineImpl::queryRawInto()`、`EngineImpl::emitPhrase()`。 |
-| **K6** 用户词典 | 用户词典优先级最高，命中即用；`clear=true` 先清空再加载；`loadUserDict(path, false)` 叠加时不得丢掉内置词组。实现：`EngineImpl::loadUserDict()` / `loadUserDictLayer()` / `rebuildPhrases()`、`DictUtil::loadAdditionalDict()`。 |
+| **K6** 用户词典 | 用户词典优先级最高，命中即用；`clear=true` 先清空再加载；`loadUserDict(path, false)` 叠加时不得丢掉内置词组。实现：`EngineImpl::loadUserDict()` / `loadUserDictLayer()` / `replacePhrases()`、`detail::rebuildPhrases()`、`DictUtil::loadAdditionalDict()`。 |
 | **K7** 样式转换 | 与 pypinyin 的 tone/tone2/tone3/bopomofo/first_letter 规则对齐。实现：`src/toneUtil/ManTone.cpp`、`src/toneUtil/CanTone.cpp`。 |
 | **K8** 结果装配 | 输出项数 == 分词 token 数；无读音项保留原文并标 `failure_kind != Ok`。实现：`EngineImpl::assemble()`。 |
 | **K9** 候选契约 | `candidates` = **该字自身**的全部读音（词典行序、转换后去重保首次）；词组/用户词典命中行的 `rendered` 可 ≠ `candidates[0]`、甚至不在其中；`includeCandidates=false` 清空**汉字行**，失败行恒为 `{character}`。实测钉住：`tests/cpp/test_candidates.cpp`。 |

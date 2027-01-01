@@ -98,7 +98,7 @@ For non-CMake consumers the install ships `lib/pkgconfig/cpp-pinyin2.pc`: `pkg-c
 | `CPP_PINYIN2_BUILD_TESTS` | `OFF` | Build the C++ suite, tools and `Benchmark` (requires Python 3) |
 | `CPP_PINYIN2_BUILD_EXAMPLES` | `OFF` | Build the example programs, including `examples/plugin-dialect` |
 | `CPP_PINYIN2_INSTALL` | `ON` for a top-level build | Generate install targets |
-| `CPP_PINYIN2_EMBED_DICTS` | `OFF` | `ON`, or a `;`-separated list of dialect names: embed tables via `tools/embed_dialects.py`; a missing requested path is answered from the embedded copy, while a real directory on disk always wins |
+| `CPP_PINYIN2_EMBED_DICTS` | `OFF` | `ON`, or a `;`-separated list of dialect names: embed tables via `tools/embed_dialects.py`. Required tables fall back per missing path; the optional user layer comes from the embedded copy only when the dialect directory itself is absent. A real on-disk dialect directory is authoritative, including an absent `user_dict.txt` meaning an empty user layer. |
 | `CPP_PINYIN2_SANITIZE` | `OFF` | ASan + UBSan for GCC/Clang; configuration fails if the toolchain cannot link them |
 | `CPP_PINYIN2_WERROR` | `OFF` | Promote warnings to errors for targets built here (CI enables it; never inherited by consumers) |
 
