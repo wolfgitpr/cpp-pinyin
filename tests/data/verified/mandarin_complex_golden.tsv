@@ -1,0 +1,337 @@
+# Held-out complex-phrase regression corpus. Expected values are pypinyin 0.55.0 lazy_pinyin outputs
+# (TONE, NORMAL, TONE2+neutral_tone_with_five, TONE3) for 332 curated pure-Hanzi items.
+# Curated standard-pinyin candidates whose project lexicon and pypinyin agree on all four columns;
+# documented lexical-policy divergences (e.g. neutral-tone dictionary entries, traditional-phrase choices)
+# are intentionally excluded rather than forced to agree. Columns: category<TAB>text<TAB>tone<TAB>normal<TAB>tone2_5<TAB>tone3
+polyphone	重庆	chóng qìng	chong qing	cho2ng qi4ng	chong2 qing4
+polyphone	银行	yín háng	yin hang	yi2n ha2ng	yin2 hang2
+polyphone	行长	háng zhǎng	hang zhang	ha2ng zha3ng	hang2 zhang3
+polyphone	长大	zhǎng dà	zhang da	zha3ng da4	zhang3 da4
+polyphone	音乐	yīn yuè	yin yue	yi1n yue4	yin1 yue4
+polyphone	快乐	kuài lè	kuai le	kua4i le4	kuai4 le4
+polyphone	乐器	yuè qì	yue qi	yue4 qi4	yue4 qi4
+polyphone	还有	hái yǒu	hai you	ha2i yo3u	hai2 you3
+polyphone	归还	guī huán	gui huan	gui1 hua2n	gui1 huan2
+polyphone	便宜	pián yi	pian yi	pia2n yi5	pian2 yi
+polyphone	方便	fāng biàn	fang bian	fa1ng bia4n	fang1 bian4
+polyphone	处理	chǔ lǐ	chu li	chu3 li3	chu3 li3
+polyphone	到处	dào chù	dao chu	da4o chu4	dao4 chu4
+polyphone	角色	jué sè	jue se	jue2 se4	jue2 se4
+polyphone	角度	jiǎo dù	jiao du	jia3o du4	jiao3 du4
+polyphone	觉得	jué de	jue de	jue2 de5	jue2 de
+polyphone	睡觉	shuì jiào	shui jiao	shui4 jia4o	shui4 jiao4
+polyphone	血液	xuè yè	xue ye	xue4 ye4	xue4 ye4
+polyphone	流血	liú xiě	liu xie	liu2 xie3	liu2 xie3
+polyphone	教书	jiāo shū	jiao shu	jia1o shu1	jiao1 shu1
+polyphone	教育	jiào yù	jiao yu	jia4o yu4	jiao4 yu4
+polyphone	重复	chóng fù	chong fu	cho2ng fu4	chong2 fu4
+polyphone	重量	zhòng liàng	zhong liang	zho4ng lia4ng	zhong4 liang4
+polyphone	种子	zhǒng zi	zhong zi	zho3ng zi5	zhong3 zi
+polyphone	种植	zhòng zhí	zhong zhi	zho4ng zhi2	zhong4 zhi2
+polyphone	行业	háng yè	hang ye	ha2ng ye4	hang2 ye4
+polyphone	自行车	zì xíng chē	zi xing che	zi4 xi2ng che1	zi4 xing2 che1
+polyphone	行走	xíng zǒu	xing zou	xi2ng zo3u	xing2 zou3
+polyphone	宝藏	bǎo zàng	bao zang	ba3o za4ng	bao3 zang4
+polyphone	了解	liǎo jiě	liao jie	lia3o jie3	liao3 jie3
+polyphone	调皮	tiáo pí	tiao pi	tia2o pi2	tiao2 pi2
+polyphone	调查	diào chá	diao cha	dia4o cha2	diao4 cha2
+polyphone	传说	chuán shuō	chuan shuo	chua2n shuo1	chuan2 shuo1
+polyphone	传记	zhuàn jì	zhuan ji	zhua4n ji4	zhuan4 ji4
+polyphone	曾经	céng jīng	ceng jing	ce2ng ji1ng	ceng2 jing1
+polyphone	单薄	dān bó	dan bo	da1n bo2	dan1 bo2
+polyphone	单于	chán yú	chan yu	cha2n yu2	chan2 yu2
+polyphone	南北	nán běi	nan bei	na2n be3i	nan2 bei3
+polyphone	解数	xiè shù	xie shu	xie4 shu4	xie4 shu4
+polyphone	会计	kuài jì	kuai ji	kua4i ji4	kuai4 ji4
+polyphone	会议	huì yì	hui yi	hui4 yi4	hui4 yi4
+polyphone	朝霞	zhāo xiá	zhao xia	zha1o xia2	zhao1 xia2
+polyphone	屏幕	píng mù	ping mu	pi2ng mu4	ping2 mu4
+polyphone	屏息	bǐng xī	bing xi	bi3ng xi1	bing3 xi1
+polyphone	炮弹	pào dàn	pao dan	pa4o da4n	pao4 dan4
+polyphone	弹琴	tán qín	tan qin	ta2n qi2n	tan2 qin2
+polyphone	供应	gōng yìng	gong ying	go1ng yi4ng	gong1 ying4
+polyphone	应该	yīng gāi	ying gai	yi1ng ga1i	ying1 gai1
+polyphone	相信	xiāng xìn	xiang xin	xia1ng xi4n	xiang1 xin4
+polyphone	数目	shù mù	shu mu	shu4 mu4	shu4 mu4
+polyphone	数数	shǔ shù	shu shu	shu3 shu4	shu3 shu4
+polyphone	降落	jiàng luò	jiang luo	jia4ng luo4	jiang4 luo4
+polyphone	投降	tóu xiáng	tou xiang	to2u xia2ng	tou2 xiang2
+polyphone	倔强	jué jiàng	jue jiang	jue2 jia4ng	jue2 jiang4
+polyphone	强大	qiáng dà	qiang da	qia2ng da4	qiang2 da4
+polyphone	对称	duì chèn	dui chen	dui4 che4n	dui4 chen4
+polyphone	差别	chā bié	cha bie	cha1 bie2	cha1 bie2
+polyphone	出差	chū chāi	chu chai	chu1 cha1i	chu1 chai1
+polyphone	参差	cēn cī	cen ci	ce1n ci1	cen1 ci1
+polyphone	参加	cān jiā	can jia	ca1n jia1	can1 jia1
+polyphone	人参	rén shēn	ren shen	re2n she1n	ren2 shen1
+polyphone	薄弱	bó ruò	bo ruo	bo2 ruo4	bo2 ruo4
+polyphone	长期	cháng qī	chang qi	cha2ng qi1	chang2 qi1
+polyphone	长大成人	zhǎng dà chéng rén	zhang da cheng ren	zha3ng da4 che2ng re2n	zhang3 da4 cheng2 ren2
+polyphone	银行业	yín háng yè	yin hang ye	yi2n ha2ng ye4	yin2 hang2 ye4
+polyphone	调虎离山	diào hǔ lí shān	diao hu li shan	dia4o hu3 li2 sha1n	diao4 hu3 li2 shan1
+polyphone	解甲归田	jiě jiǎ guī tián	jie jia gui tian	jie3 jia3 gui1 tia2n	jie3 jia3 gui1 tian2
+polyphone	一石二鸟	yī shí èr niǎo	yi shi er niao	yi1 shi2 e4r nia3o	yi1 shi2 er4 niao3
+polyphone	千钧一发	qiān jūn yī fà	qian jun yi fa	qia1n ju1n yi1 fa4	qian1 jun1 yi1 fa4
+polyphone	令人发指	lìng rén fà zhǐ	ling ren fa zhi	li4ng re2n fa4 zhi3	ling4 ren2 fa4 zhi3
+polyphone	发人深省	fā rén shēn xǐng	fa ren shen xing	fa1 re2n she1n xi3ng	fa1 ren2 shen1 xing3
+polyphone	省吃俭用	shěng chī jiǎn yòng	sheng chi jian yong	she3ng chi1 jia3n yo4ng	sheng3 chi1 jian3 yong4
+polyphone	方便面	fāng biàn miàn	fang bian mian	fa1ng bia4n mia4n	fang1 bian4 mian4
+polyphone	处理品	chǔ lǐ pǐn	chu li pin	chu3 li3 pi3n	chu3 li3 pin3
+polyphone	教务处	jiào wù chù	jiao wu chu	jia4o wu4 chu4	jiao4 wu4 chu4
+polyphone	到处跑	dào chù pǎo	dao chu pao	da4o chu4 pa3o	dao4 chu4 pao3
+polyphone	角色扮演	jué sè bàn yǎn	jue se ban yan	jue2 se4 ba4n ya3n	jue2 se4 ban4 yan3
+polyphone	口若悬河	kǒu ruò xuán hé	kou ruo xuan he	ko3u ruo4 xua2n he2	kou3 ruo4 xuan2 he2
+polyphone	角度不同	jiǎo dù bù tóng	jiao du bu tong	jia3o du4 bu4 to2ng	jiao3 du4 bu4 tong2
+polyphone	哭笑不得	kū xiào bù dé	ku xiao bu de	ku1 xia4o bu4 de2	ku1 xiao4 bu4 de2
+polyphone	睡觉吧	shuì jiào ba	shui jiao ba	shui4 jia4o ba5	shui4 jiao4 ba
+polyphone	血红蛋白	xuè hóng dàn bái	xue hong dan bai	xue4 ho2ng da4n ba2i	xue4 hong2 dan4 bai2
+polyphone	血雨腥风	xuè yǔ xīng fēng	xue yu xing feng	xue4 yu3 xi1ng fe1ng	xue4 yu3 xing1 feng1
+polyphone	教学工作	jiào xué gōng zuò	jiao xue gong zuo	jia4o xue2 go1ng zuo4	jiao4 xue2 gong1 zuo4
+polyphone	教练员	jiào liàn yuán	jiao lian yuan	jia4o lia4n yua2n	jiao4 lian4 yuan2
+polyphone	教室门口	jiào shì mén kǒu	jiao shi men kou	jia4o shi4 me2n ko3u	jiao4 shi4 men2 kou3
+polyphone	郑重其事	zhèng zhòng qí shì	zheng zhong qi shi	zhe4ng zho4ng qi2 shi4	zheng4 zhong4 qi2 shi4
+polyphone	重量级	zhòng liàng jí	zhong liang ji	zho4ng lia4ng ji2	zhong4 liang4 ji2
+polyphone	种植园	zhòng zhí yuán	zhong zhi yuan	zho4ng zhi2 yua2n	zhong4 zhi2 yuan2
+polyphone	银行家	yín háng jiā	yin hang jia	yi2n ha2ng jia1	yin2 hang2 jia1
+polyphone	行业标准	háng yè biāo zhǔn	hang ye biao zhun	ha2ng ye4 bia1o zhu3n	hang2 ye4 biao1 zhun3
+polyphone	行情看涨	háng qíng kàn zhǎng	hang qing kan zhang	ha2ng qi2ng ka4n zha3ng	hang2 qing2 kan4 zhang3
+polyphone	行长办公	háng zhǎng bàn gōng	hang zhang ban gong	ha2ng zha3ng ba4n go1ng	hang2 zhang3 ban4 gong1
+polyphone	音乐家	yīn yuè jiā	yin yue jia	yi1n yue4 jia1	yin1 yue4 jia1
+polyphone	乐器店	yuè qì diàn	yue qi dian	yue4 qi4 dia4n	yue4 qi4 dian4
+polyphone	归还给	guī huán gěi	gui huan gei	gui1 hua2n ge3i	gui1 huan2 gei3
+polyphone	偿还债务	cháng huán zhài wù	chang huan zhai wu	cha2ng hua2n zha4i wu4	chang2 huan2 zhai4 wu4
+polyphone	大腹便便	dà fù pián pián	da fu pian pian	da4 fu4 pia2n pia2n	da4 fu4 pian2 pian2
+polyphone	澄清事实	chéng qīng shì shí	cheng qing shi shi	che2ng qi1ng shi4 shi2	cheng2 qing1 shi4 shi2
+polyphone	尽管这样	jǐn guǎn zhè yàng	jin guan zhe yang	ji3n gua3n zhe4 ya4ng	jin3 guan3 zhe4 yang4
+polyphone	尽力而为	jìn lì ér wéi	jin li er wei	ji4n li4 e2r we2i	jin4 li4 er2 wei2
+polyphone	散会以后	sàn huì yǐ hòu	san hui yi hou	sa4n hui4 yi3 ho4u	san4 hui4 yi3 hou4
+polyphone	散文诗	sǎn wén shī	san wen shi	sa3n we2n shi1	san3 wen2 shi1
+polyphone	丧失信心	sàng shī xìn xīn	sang shi xin xin	sa4ng shi1 xi4n xi1n	sang4 shi1 xin4 xin1
+polyphone	丧事从简	sāng shì cóng jiǎn	sang shi cong jian	sa1ng shi4 co2ng jia3n	sang1 shi4 cong2 jian3
+polyphone	教书育人	jiāo shū yù rén	jiao shu yu ren	jia1o shu1 yu4 re2n	jiao1 shu1 yu4 ren2
+polyphone	调查研究	diào chá yán jiū	diao cha yan jiu	dia4o cha2 ya2n jiu1	diao4 cha2 yan2 jiu1
+polyphone	调节温度	tiáo jié wēn dù	tiao jie wen du	tia2o jie2 we1n du4	tiao2 jie2 wen1 du4
+polyphone	调整步伐	tiáo zhěng bù fá	tiao zheng bu fa	tia2o zhe3ng bu4 fa2	tiao2 zheng3 bu4 fa2
+polyphone	空调温度	kōng tiáo wēn dù	kong tiao wen du	ko1ng tia2o we1n du4	kong1 tiao2 wen1 du4
+polyphone	调皮孩子	tiáo pí hái zi	tiao pi hai zi	tia2o pi2 ha2i zi5	tiao2 pi2 hai2 zi
+polyphone	自传体	zì zhuàn tǐ	zi zhuan ti	zi4 zhua4n ti3	zi4 zhuan4 ti3
+polyphone	水浒传记	shuǐ hǔ zhuàn jì	shui hu zhuan ji	shui3 hu3 zhua4n ji4	shui3 hu3 zhuan4 ji4
+polyphone	曾经沧海	céng jīng cāng hǎi	ceng jing cang hai	ce2ng ji1ng ca1ng ha3i	ceng2 jing1 cang1 hai3
+polyphone	未曾谋面	wèi céng móu miàn	wei ceng mou mian	we4i ce2ng mo2u mia4n	wei4 ceng2 mou2 mian4
+polyphone	会计学院	kuài jì xué yuàn	kuai ji xue yuan	kua4i ji4 xue2 yua4n	kuai4 ji4 xue2 yuan4
+polyphone	会议纪要	huì yì jì yào	hui yi ji yao	hui4 yi4 ji4 ya4o	hui4 yi4 ji4 yao4
+polyphone	会稽山下	huì jī shān xià	hui ji shan xia	hui4 ji1 sha1n xia4	hui4 ji1 shan1 xia4
+polyphone	朝阳产业	zhāo yáng chǎn yè	zhao yang chan ye	zha1o ya2ng cha3n ye4	zhao1 yang2 chan3 ye4
+polyphone	朝霞满天	zhāo xiá mǎn tiān	zhao xia man tian	zha1o xia2 ma3n tia1n	zhao1 xia2 man3 tian1
+polyphone	朝夕相处	zhāo xī xiāng chǔ	zhao xi xiang chu	zha1o xi1 xia1ng chu3	zhao1 xi1 xiang1 chu3
+polyphone	朝代更替	cháo dài gēng tì	chao dai geng ti	cha2o da4i ge1ng ti4	chao2 dai4 geng1 ti4
+polyphone	屏幕显示	píng mù xiǎn shì	ping mu xian shi	pi2ng mu4 xia3n shi4	ping2 mu4 xian3 shi4
+polyphone	屏气凝神	bǐng qì níng shén	bing qi ning shen	bi3ng qi4 ni2ng she2n	bing3 qi4 ning2 shen2
+polyphone	屏息静听	bǐng xī jìng tīng	bing xi jing ting	bi3ng xi1 ji4ng ti1ng	bing3 xi1 jing4 ting1
+polyphone	弹琴绘画	tán qín huì huà	tan qin hui hua	ta2n qi2n hui4 hua4	tan2 qin2 hui4 hua4
+polyphone	枪林弹雨	qiāng lín dàn yǔ	qiang lin dan yu	qia1ng li2n da4n yu3	qiang1 lin2 dan4 yu3
+polyphone	炮弹充足	pào dàn chōng zú	pao dan chong zu	pa4o da4n cho1ng zu2	pao4 dan4 chong1 zu2
+polyphone	弹劾总统	tán hé zǒng tǒng	tan he zong tong	ta2n he2 zo3ng to3ng	tan2 he2 zong3 tong3
+polyphone	供应充足	gōng yìng chōng zú	gong ying chong zu	go1ng yi4ng cho1ng zu2	gong1 ying4 chong1 zu2
+polyphone	供不应求	gōng bù yìng qiú	gong bu ying qiu	go1ng bu4 yi4ng qiu2	gong1 bu4 ying4 qiu2
+polyphone	口供记录	kǒu gòng jì lù	kou gong ji lu	ko3u go4ng ji4 lu4	kou3 gong4 ji4 lu4
+polyphone	应该如此	yīng gāi rú cǐ	ying gai ru ci	yi1ng ga1i ru2 ci3	ying1 gai1 ru2 ci3
+polyphone	回应质疑	huí yìng zhì yí	hui ying zhi yi	hui2 yi4ng zhi4 yi2	hui2 ying4 zhi4 yi2
+polyphone	应接不暇	yìng jiē bù xiá	ying jie bu xia	yi4ng jie1 bu4 xia2	ying4 jie1 bu4 xia2
+polyphone	照相馆	zhào xiàng guǎn	zhao xiang guan	zha4o xia4ng gua3n	zhao4 xiang4 guan3
+polyphone	相册封面	xiàng cè fēng miàn	xiang ce feng mian	xia4ng ce4 fe1ng mia4n	xiang4 ce4 feng1 mian4
+polyphone	相貌堂堂	xiàng mào táng táng	xiang mao tang tang	xia4ng ma4o ta2ng ta2ng	xiang4 mao4 tang2 tang2
+polyphone	相信科学	xiāng xìn kē xué	xiang xin ke xue	xia1ng xi4n ke1 xue2	xiang1 xin4 ke1 xue2
+polyphone	互相帮助	hù xiāng bāng zhù	hu xiang bang zhu	hu4 xia1ng ba1ng zhu4	hu4 xiang1 bang1 zhu4
+polyphone	数目惊人	shù mù jīng rén	shu mu jing ren	shu4 mu4 ji1ng re2n	shu4 mu4 jing1 ren2
+polyphone	数一数二	shǔ yī shǔ èr	shu yi shu er	shu3 yi1 shu3 e4r	shu3 yi1 shu3 er4
+polyphone	数见不鲜	shuò jiàn bù xiān	shuo jian bu xian	shuo4 jia4n bu4 xia1n	shuo4 jian4 bu4 xian1
+polyphone	数学老师	shù xué lǎo shī	shu xue lao shi	shu4 xue2 la3o shi1	shu4 xue2 lao3 shi1
+polyphone	降落伞	jiàng luò sǎn	jiang luo san	jia4ng luo4 sa3n	jiang4 luo4 san3
+polyphone	投降书	tóu xiáng shū	tou xiang shu	to2u xia2ng shu1	tou2 xiang2 shu1
+polyphone	降服妖怪	xiáng fú yāo guài	xiang fu yao guai	xia2ng fu2 ya1o gua4i	xiang2 fu2 yao1 guai4
+polyphone	强词夺理	qiǎng cí duó lǐ	qiang ci duo li	qia3ng ci2 duo2 li3	qiang3 ci2 duo2 li3
+polyphone	勉强同意	miǎn qiǎng tóng yì	mian qiang tong yi	mia3n qia3ng to2ng yi4	mian3 qiang3 tong2 yi4
+polyphone	坚强不屈	jiān qiáng bù qū	jian qiang bu qu	jia1n qia2ng bu4 qu1	jian1 qiang2 bu4 qu1
+polyphone	称心如意	chèn xīn rú yì	chen xin ru yi	che4n xi1n ru2 yi4	chen4 xin1 ru2 yi4
+polyphone	对称图形	duì chèn tú xíng	dui chen tu xing	dui4 che4n tu2 xi2ng	dui4 chen4 tu2 xing2
+polyphone	称职员工	chèn zhí yuán gōng	chen zhi yuan gong	che4n zhi2 yua2n go1ng	chen4 zhi2 yuan2 gong1
+polyphone	差别很大	chā bié hěn dà	cha bie hen da	cha1 bie2 he3n da4	cha1 bie2 hen3 da4
+polyphone	出差报销	chū chāi bào xiāo	chu chai bao xiao	chu1 cha1i ba4o xia1o	chu1 chai1 bao4 xiao1
+polyphone	差劲表现	chà jìn biǎo xiàn	cha jin biao xian	cha4 ji4n bia3o xia4n	cha4 jin4 biao3 xian4
+polyphone	参差不齐	cēn cī bù qí	cen ci bu qi	ce1n ci1 bu4 qi2	cen1 ci1 bu4 qi2
+polyphone	参加会议	cān jiā huì yì	can jia hui yi	ca1n jia1 hui4 yi4	can1 jia1 hui4 yi4
+polyphone	人参鸡汤	rén shēn jī tāng	ren shen ji tang	re2n she1n ji1 ta1ng	ren2 shen1 ji1 tang1
+polyphone	单薄衣衫	dān bó yī shān	dan bo yi shan	da1n bo2 yi1 sha1n	dan1 bo2 yi1 shan1
+polyphone	薄弱环节	bó ruò huán jié	bo ruo huan jie	bo2 ruo4 hua2n jie2	bo2 ruo4 huan2 jie2
+polyphone	剥削阶级	bō xuē jiē jí	bo xue jie ji	bo1 xue1 jie1 ji2	bo1 xue1 jie1 ji2
+polyphone	剥皮处理	bāo pí chǔ lǐ	bao pi chu li	ba1o pi2 chu3 li3	bao1 pi2 chu3 li3
+polyphone	包扎伤口	bāo zā shāng kǒu	bao za shang kou	ba1o za1 sha1ng ko3u	bao1 za1 shang1 kou3
+polyphone	挣扎求生	zhēng zhá qiú shēng	zheng zha qiu sheng	zhe1ng zha2 qiu2 she1ng	zheng1 zha2 qiu2 sheng1
+polyphone	驻扎部队	zhù zhā bù duì	zhu zha bu dui	zhu4 zha1 bu4 dui4	zhu4 zha1 bu4 dui4
+polyphone	滑稽表演	huá jī biǎo yǎn	hua ji biao yan	hua2 ji1 bia3o ya3n	hua2 ji1 biao3 yan3
+polyphone	侥幸心理	jiǎo xìng xīn lǐ	jiao xing xin li	jia3o xi4ng xi1n li3	jiao3 xing4 xin1 li3
+polyphone	浑身解数	hún shēn xiè shù	hun shen xie shu	hu2n she1n xie4 shu4	hun2 shen1 xie4 shu4
+polyphone	押解犯人	yā jiè fàn rén	ya jie fan ren	ya1 jie4 fa4n re2n	ya1 jie4 fan4 ren2
+polyphone	解答问题	jiě dá wèn tí	jie da wen ti	jie3 da2 we4n ti2	jie3 da2 wen4 ti2
+polyphone	不解之缘	bù jiě zhī yuán	bu jie zhi yuan	bu4 jie3 zhi1 yua2n	bu4 jie3 zhi1 yuan2
+polyphone	埋没人才	mái mò rén cái	mai mo ren cai	ma2i mo4 re2n ca2i	mai2 mo4 ren2 cai2
+polyphone	分泌激素	fēn mì jī sù	fen mi ji su	fe1n mi4 ji1 su4	fen1 mi4 ji1 su4
+polyphone	泌尿系统	mì niào xì tǒng	mi niao xi tong	mi4 nia4o xi4 to3ng	mi4 niao4 xi4 tong3
+polyphone	冠心病区	guān xīn bìng qū	guan xin bing qu	gua1n xi1n bi4ng qu1	guan1 xin1 bing4 qu1
+polyphone	皇冠明珠	huáng guān míng zhū	huang guan ming zhu	hua2ng gua1n mi2ng zhu1	huang2 guan1 ming2 zhu1
+polyphone	冠军奖杯	guàn jūn jiǎng bēi	guan jun jiang bei	gua4n ju1n jia3ng be1i	guan4 jun1 jiang3 bei1
+polyphone	衣冠楚楚	yī guān chǔ chǔ	yi guan chu chu	yi1 gua1n chu3 chu3	yi1 guan1 chu3 chu3
+polyphone	名落孙山	míng luò sūn shān	ming luo sun shan	mi2ng luo4 su1n sha1n	ming2 luo4 sun1 shan1
+polyphone	屡见不鲜	lǚ jiàn bù xiān	lv jian bu xian	lv3 jia4n bu4 xia1n	lv3 jian4 bu4 xian1
+polyphone	鲜为人知	xiǎn wéi rén zhī	xian wei ren zhi	xia3n we2i re2n zhi1	xian3 wei2 ren2 zhi1
+polyphone	新鲜水果	xīn xiān shuǐ guǒ	xin xian shui guo	xi1n xia1n shui3 guo3	xin1 xian1 shui3 guo3
+polyphone	鲜卑民族	xiān bēi mín zú	xian bei min zu	xia1n be1i mi2n zu2	xian1 bei1 min2 zu2
+polyphone	拾级而上	shè jí ér shàng	she ji er shang	she4 ji2 e2r sha4ng	she4 ji2 er2 shang4
+polyphone	拾金不昧	shí jīn bù mèi	shi jin bu mei	shi2 ji1n bu4 me4i	shi2 jin1 bu4 mei4
+polyphone	拾取钥匙	shí qǔ yào shi	shi qu yao shi	shi2 qu3 ya4o shi5	shi2 qu3 yao4 shi
+polyphone	牲畜养殖	shēng chù yǎng zhí	sheng chu yang zhi	she1ng chu4 ya3ng zhi2	sheng1 chu4 yang3 zhi2
+polyphone	畜牧业发展	xù mù yè fā zhǎn	xu mu ye fa zhan	xu4 mu4 ye4 fa1 zha3n	xu4 mu4 ye4 fa1 zhan3
+polyphone	差遣人员	chāi qiǎn rén yuán	chai qian ren yuan	cha1i qia3n re2n yua2n	chai1 qian3 ren2 yuan2
+polyphone	差生辅导	chà shēng fǔ dǎo	cha sheng fu dao	cha4 she1ng fu3 da3o	cha4 sheng1 fu3 dao3
+polyphone	响应号召	xiǎng yìng hào zhào	xiang ying hao zhao	xia3ng yi4ng ha4o zha4o	xiang3 ying4 hao4 zhao4
+neutral_erhua	东西	dōng xī	dong xi	do1ng xi1	dong1 xi1
+neutral_erhua	桌子	zhuō zi	zhuo zi	zhuo1 zi5	zhuo1 zi
+neutral_erhua	椅子	yǐ zi	yi zi	yi3 zi5	yi3 zi
+neutral_erhua	怎么	zěn me	zen me	ze3n me5	zen3 me
+neutral_erhua	为什么	wèi shén me	wei shen me	we4i she2n me5	wei4 shen2 me
+neutral_erhua	馒头	mán tou	man tou	ma2n to5u	man2 tou
+neutral_erhua	慢慢	màn màn	man man	ma4n ma4n	man4 man4
+neutral_erhua	轻轻	qīng qīng	qing qing	qi1ng qi1ng	qing1 qing1
+neutral_erhua	悄悄	qiāo qiāo	qiao qiao	qia1o qia1o	qiao1 qiao1
+neutral_erhua	走走	zǒu zǒu	zou zou	zo3u zo3u	zou3 zou3
+neutral_erhua	想想	xiǎng xiǎng	xiang xiang	xia3ng xia3ng	xiang3 xiang3
+neutral_erhua	你们	nǐ men	ni men	ni3 me5n	ni3 men
+neutral_erhua	他们	tā men	ta men	ta1 me5n	ta1 men
+neutral_erhua	弟弟	dì di	di di	di4 di5	di4 di
+neutral_erhua	孩子	hái zi	hai zi	ha2i zi5	hai2 zi
+neutral_erhua	我们	wǒ men	wo men	wo3 me5n	wo3 men
+neutral_erhua	鼻子	bí zi	bi zi	bi2 zi5	bi2 zi
+neutral_erhua	舌头	shé tou	she tou	she2 to5u	she2 tou
+neutral_erhua	萝卜	luó bo	luo bo	luo2 bo5	luo2 bo
+neutral_erhua	孩子们	hái zi men	hai zi men	ha2i zi5 me5n	hai2 zi men
+neutral_erhua	我们走吧	wǒ men zǒu ba	wo men zou ba	wo3 me5n zo3u ba5	wo3 men zou3 ba
+neutral_erhua	鼻子灵敏	bí zi líng mǐn	bi zi ling min	bi2 zi5 li2ng mi3n	bi2 zi ling2 min3
+neutral_erhua	萝卜丝	luó bo sī	luo bo si	luo2 bo5 si1	luo2 bo si1
+neutral_erhua	慢慢走	màn màn zǒu	man man zou	ma4n ma4n zo3u	man4 man4 zou3
+neutral_erhua	轻轻说	qīng qīng shuō	qing qing shuo	qi1ng qi1ng shuo1	qing1 qing1 shuo1
+neutral_erhua	想一想	xiǎng yī xiǎng	xiang yi xiang	xia3ng yi1 xia3ng	xiang3 yi1 xiang3
+neutral_erhua	看一看	kàn yī kàn	kan yi kan	ka4n yi1 ka4n	kan4 yi1 kan4
+neutral_erhua	说一说	shuō yī shuō	shuo yi shuo	shuo1 yi1 shuo1	shuo1 yi1 shuo1
+umlaut_finals	绿色	lǜ sè	lv se	lv4 se4	lv4 se4
+umlaut_finals	旅行	lǚ xíng	lv xing	lv3 xi2ng	lv3 xing2
+umlaut_finals	女孩	nǚ hái	nv hai	nv3 ha2i	nv3 hai2
+umlaut_finals	许多	xǔ duō	xu duo	xu3 duo1	xu3 duo1
+umlaut_finals	句子	jù zi	ju zi	ju4 zi5	ju4 zi
+umlaut_finals	区域	qū yù	qu yu	qu1 yu4	qu1 yu4
+umlaut_finals	弯曲	wān qū	wan qu	wa1n qu1	wan1 qu1
+umlaut_finals	屈原	qū yuán	qu yuan	qu1 yua2n	qu1 yuan2
+umlaut_finals	云朵	yún duǒ	yun duo	yu2n duo3	yun2 duo3
+umlaut_finals	运动	yùn dòng	yun dong	yu4n do4ng	yun4 dong4
+umlaut_finals	英雄	yīng xióng	ying xiong	yi1ng xio2ng	ying1 xiong2
+umlaut_finals	熊猫	xióng māo	xiong mao	xio2ng ma1o	xiong2 mao1
+umlaut_finals	永远	yǒng yuǎn	yong yuan	yo3ng yua3n	yong3 yuan3
+umlaut_finals	同学	tóng xué	tong xue	to2ng xue2	tong2 xue2
+umlaut_finals	穷人	qióng rén	qiong ren	qio2ng re2n	qiong2 ren2
+umlaut_finals	琼瑶	qióng yáo	qiong yao	qio2ng ya2o	qiong2 yao2
+umlaut_finals	俊俏	jùn qiào	jun qiao	ju4n qia4o	jun4 qiao4
+umlaut_finals	军训	jūn xùn	jun xun	ju1n xu4n	jun1 xun4
+umlaut_finals	询问	xún wèn	xun wen	xu2n we4n	xun2 wen4
+umlaut_finals	群众	qún zhòng	qun zhong	qu2n zho4ng	qun2 zhong4
+umlaut_finals	角色	jué sè	jue se	jue2 se4	jue2 se4
+umlaut_finals	觉悟	jué wù	jue wu	jue2 wu4	jue2 wu4
+umlaut_finals	确实	què shí	que shi	que4 shi2	que4 shi2
+umlaut_finals	学习	xué xí	xue xi	xue2 xi2	xue2 xi2
+umlaut_finals	雪人	xuě rén	xue ren	xue3 re2n	xue3 ren2
+umlaut_finals	绿色食品	lǜ sè shí pǐn	lv se shi pin	lv4 se4 shi2 pi3n	lv4 se4 shi2 pin3
+umlaut_finals	旅行计划	lǚ xíng jì huà	lv xing ji hua	lv3 xi2ng ji4 hua4	lv3 xing2 ji4 hua4
+umlaut_finals	女孩子	nǚ hái zi	nv hai zi	nv3 ha2i zi5	nv3 hai2 zi
+umlaut_finals	句子成分	jù zi chéng fèn	ju zi cheng fen	ju4 zi5 che2ng fe4n	ju4 zi cheng2 fen4
+umlaut_finals	区域经济	qū yù jīng jì	qu yu jing ji	qu1 yu4 ji1ng ji4	qu1 yu4 jing1 ji4
+umlaut_finals	弯曲道路	wān qū dào lù	wan qu dao lu	wa1n qu1 da4o lu4	wan1 qu1 dao4 lu4
+umlaut_finals	屈原故里	qū yuán gù lǐ	qu yuan gu li	qu1 yua2n gu4 li3	qu1 yuan2 gu4 li3
+umlaut_finals	云朵飘动	yún duǒ piāo dòng	yun duo piao dong	yu2n duo3 pia1o do4ng	yun2 duo3 piao1 dong4
+umlaut_finals	运动健儿	yùn dòng jiàn ér	yun dong jian er	yu4n do4ng jia4n e2r	yun4 dong4 jian4 er2
+umlaut_finals	英雄本色	yīng xióng běn sè	ying xiong ben se	yi1ng xio2ng be3n se4	ying1 xiong2 ben3 se4
+umlaut_finals	熊猫基地	xióng māo jī dì	xiong mao ji di	xio2ng ma1o ji1 di4	xiong2 mao1 ji1 di4
+umlaut_finals	永远相信	yǒng yuǎn xiāng xìn	yong yuan xiang xin	yo3ng yua3n xia1ng xi4n	yong3 yuan3 xiang1 xin4
+umlaut_finals	同学聚会	tóng xué jù huì	tong xue ju hui	to2ng xue2 ju4 hui4	tong2 xue2 ju4 hui4
+umlaut_finals	穷人孩子	qióng rén hái zi	qiong ren hai zi	qio2ng re2n ha2i zi5	qiong2 ren2 hai2 zi
+umlaut_finals	琼瑶小说	qióng yáo xiǎo shuō	qiong yao xiao shuo	qio2ng ya2o xia3o shuo1	qiong2 yao2 xiao3 shuo1
+umlaut_finals	俊俏模样	jùn qiào mú yàng	jun qiao mu yang	ju4n qia4o mu2 ya4ng	jun4 qiao4 mu2 yang4
+umlaut_finals	军训结束	jūn xùn jié shù	jun xun jie shu	ju1n xu4n jie2 shu4	jun1 xun4 jie2 shu4
+umlaut_finals	询问情况	xún wèn qíng kuàng	xun wen qing kuang	xu2n we4n qi2ng kua4ng	xun2 wen4 qing2 kuang4
+umlaut_finals	群众意见	qún zhòng yì jiàn	qun zhong yi jian	qu2n zho4ng yi4 jia4n	qun2 zhong4 yi4 jian4
+umlaut_finals	觉悟提高	jué wù tí gāo	jue wu ti gao	jue2 wu4 ti2 ga1o	jue2 wu4 ti2 gao1
+umlaut_finals	确实如此	què shí rú cǐ	que shi ru ci	que4 shi2 ru2 ci3	que4 shi2 ru2 ci3
+umlaut_finals	学习进步	xué xí jìn bù	xue xi jin bu	xue2 xi2 ji4n bu4	xue2 xi2 jin4 bu4
+umlaut_finals	雪人融化	xuě rén róng huà	xue ren rong hua	xue3 re2n ro2ng hua4	xue3 ren2 rong2 hua4
+umlaut_finals	女娲补天	nǚ wā bǔ tiān	nv wa bu tian	nv3 wa1 bu3 tia1n	nv3 wa1 bu3 tian1
+umlaut_finals	驴唇不对马嘴	lǘ chún bù duì mǎ zuǐ	lv chun bu dui ma zui	lv2 chu2n bu4 dui4 ma3 zui3	lv2 chun2 bu4 dui4 ma3 zui3
+umlaut_finals	律诗绝句	lǜ shī jué jù	lv shi jue ju	lv4 shi1 jue2 ju4	lv4 shi1 jue2 ju4
+umlaut_finals	旅居海外	lǚ jū hǎi wài	lv ju hai wai	lv3 ju1 ha3i wa4i	lv3 ju1 hai3 wai4
+umlaut_finals	屡教不改	lǚ jiào bù gǎi	lv jiao bu gai	lv3 jia4o bu4 ga3i	lv3 jiao4 bu4 gai3
+umlaut_finals	缕缕青烟	lǚ lǚ qīng yān	lv lv qing yan	lv3 lv3 qi1ng ya1n	lv3 lv3 qing1 yan1
+umlaut_finals	履行义务	lǚ xíng yì wù	lv xing yi wu	lv3 xi2ng yi4 wu4	lv3 xing2 yi4 wu4
+umlaut_finals	律师事务	lǜ shī shì wù	lv shi shi wu	lv4 shi1 shi4 wu4	lv4 shi1 shi4 wu4
+umlaut_finals	氯气中毒	lǜ qì zhòng dú	lv qi zhong du	lv4 qi4 zho4ng du2	lv4 qi4 zhong4 du2
+umlaut_finals	绿色通道	lǜ sè tōng dào	lv se tong dao	lv4 se4 to1ng da4o	lv4 se4 tong1 dao4
+umlaut_finals	屈服压力	qū fú yā lì	qu fu ya li	qu1 fu2 ya1 li4	qu1 fu2 ya1 li4
+umlaut_finals	驱逐出境	qū zhú chū jìng	qu zhu chu jing	qu1 zhu2 chu1 ji4ng	qu1 zhu2 chu1 jing4
+umlaut_finals	曲高和寡	qǔ gāo hè guǎ	qu gao he gua	qu3 ga1o he4 gua3	qu3 gao1 he4 gua3
+umlaut_finals	趋势分析	qū shì fēn xī	qu shi fen xi	qu1 shi4 fe1n xi1	qu1 shi4 fen1 xi1
+umlaut_finals	去年今日	qù nián jīn rì	qu nian jin ri	qu4 nia2n ji1n ri4	qu4 nian2 jin1 ri4
+umlaut_finals	去除杂质	qù chú zá zhì	qu chu za zhi	qu4 chu2 za2 zhi4	qu4 chu2 za2 zhi4
+umlaut_finals	趣味盎然	qù wèi àng rán	qu wei ang ran	qu4 we4i a4ng ra2n	qu4 wei4 ang4 ran2
+umlaut_finals	续写篇章	xù xiě piān zhāng	xu xie pian zhang	xu4 xie3 pia1n zha1ng	xu4 xie3 pian1 zhang1
+umlaut_finals	旭日东升	xù rì dōng shēng	xu ri dong sheng	xu4 ri4 do1ng she1ng	xu4 ri4 dong1 sheng1
+umlaut_finals	畜牧兽医	xù mù shòu yī	xu mu shou yi	xu4 mu4 sho4u yi1	xu4 mu4 shou4 yi1
+umlaut_finals	蓄势待发	xù shì dài fā	xu shi dai fa	xu4 shi4 da4i fa1	xu4 shi4 dai4 fa1
+umlaut_finals	酗酒闹事	xù jiǔ nào shì	xu jiu nao shi	xu4 jiu3 na4o shi4	xu4 jiu3 nao4 shi4
+classical_long	中华人民共和国	zhōng huá rén mín gòng hé guó	zhong hua ren min gong he guo	zho1ng hua2 re2n mi2n go4ng he2 guo2	zhong1 hua2 ren2 min2 gong4 he2 guo2
+classical_long	中央电视台	zhōng yāng diàn shì tái	zhong yang dian shi tai	zho1ng ya1ng dia4n shi4 ta2i	zhong1 yang1 dian4 shi4 tai2
+classical_long	清华大学	qīng huá dà xué	qing hua da xue	qi1ng hua2 da4 xue2	qing1 hua2 da4 xue2
+classical_long	北京大学	běi jīng dà xué	bei jing da xue	be3i ji1ng da4 xue2	bei3 jing1 da4 xue2
+classical_long	人工智能	rén gōng zhì néng	ren gong zhi neng	re2n go1ng zhi4 ne2ng	ren2 gong1 zhi4 neng2
+classical_long	机器学习	jī qì xué xí	ji qi xue xi	ji1 qi4 xue2 xi2	ji1 qi4 xue2 xi2
+classical_long	深度学习	shēn dù xué xí	shen du xue xi	she1n du4 xue2 xi2	shen1 du4 xue2 xi2
+classical_long	自然语言处理	zì rán yǔ yán chǔ lǐ	zi ran yu yan chu li	zi4 ra2n yu3 ya2n chu3 li3	zi4 ran2 yu3 yan2 chu3 li3
+classical_long	一带一路	yī dài yī lù	yi dai yi lu	yi1 da4i yi1 lu4	yi1 dai4 yi1 lu4
+classical_long	社会主义核心价值观	shè huì zhǔ yì hé xīn jià zhí guān	she hui zhu yi he xin jia zhi guan	she4 hui4 zhu3 yi4 he2 xi1n jia4 zhi2 gua1n	she4 hui4 zhu3 yi4 he2 xin1 jia4 zhi2 guan1
+classical_long	中华人民共和国成立七十周年	zhōng huá rén mín gòng hé guó chéng lì qī shí zhōu nián	zhong hua ren min gong he guo cheng li qi shi zhou nian	zho1ng hua2 re2n mi2n go4ng he2 guo2 che2ng li4 qi1 shi2 zho1u nia2n	zhong1 hua2 ren2 min2 gong4 he2 guo2 cheng2 li4 qi1 shi2 zhou1 nian2
+classical_long	天安门广场	tiān ān mén guǎng chǎng	tian an men guang chang	tia1n a1n me2n gua3ng cha3ng	tian1 an1 men2 guang3 chang3
+classical_long	长城万里	cháng chéng wàn lǐ	chang cheng wan li	cha2ng che2ng wa4n li3	chang2 cheng2 wan4 li3
+classical_long	黄河入海流	huáng hé rù hǎi liú	huang he ru hai liu	hua2ng he2 ru4 ha3i liu2	huang2 he2 ru4 hai3 liu2
+classical_long	春眠不觉晓	chūn mián bù jué xiǎo	chun mian bu jue xiao	chu1n mia2n bu4 jue2 xia3o	chun1 mian2 bu4 jue2 xiao3
+classical_long	处处闻啼鸟	chù chù wén tí niǎo	chu chu wen ti niao	chu4 chu4 we2n ti2 nia3o	chu4 chu4 wen2 ti2 niao3
+classical_long	夜来风雨声	yè lái fēng yǔ shēng	ye lai feng yu sheng	ye4 la2i fe1ng yu3 she1ng	ye4 lai2 feng1 yu3 sheng1
+classical_long	床前明月光	chuáng qián míng yuè guāng	chuang qian ming yue guang	chua2ng qia2n mi2ng yue4 gua1ng	chuang2 qian2 ming2 yue4 guang1
+classical_long	举头望明月	jǔ tóu wàng míng yuè	ju tou wang ming yue	ju3 to2u wa4ng mi2ng yue4	ju3 tou2 wang4 ming2 yue4
+classical_long	低头思故乡	dī tóu sī gù xiāng	di tou si gu xiang	di1 to2u si1 gu4 xia1ng	di1 tou2 si1 gu4 xiang1
+classical_long	欲穷千里目	yù qióng qiān lǐ mù	yu qiong qian li mu	yu4 qio2ng qia1n li3 mu4	yu4 qiong2 qian1 li3 mu4
+classical_long	更上一层楼	gèng shàng yī céng lóu	geng shang yi ceng lou	ge4ng sha4ng yi1 ce2ng lo2u	geng4 shang4 yi1 ceng2 lou2
+classical_long	锄禾日当午	chú hé rì dāng wǔ	chu he ri dang wu	chu2 he2 ri4 da1ng wu3	chu2 he2 ri4 dang1 wu3
+classical_long	粒粒皆辛苦	lì lì jiē xīn kǔ	li li jie xin ku	li4 li4 jie1 xi1n ku3	li4 li4 jie1 xin1 ku3
+classical_long	朝辞白帝彩云间	cháo cí bái dì cǎi yún jiān	chao ci bai di cai yun jian	cha2o ci2 ba2i di4 ca3i yu2n jia1n	chao2 ci2 bai2 di4 cai3 yun2 jian1
+classical_long	千里江陵一日还	qiān lǐ jiāng líng yī rì hái	qian li jiang ling yi ri hai	qia1n li3 jia1ng li2ng yi1 ri4 ha2i	qian1 li3 jiang1 ling2 yi1 ri4 hai2
+classical_long	故人西辞黄鹤楼	gù rén xī cí huáng hè lóu	gu ren xi ci huang he lou	gu4 re2n xi1 ci2 hua2ng he4 lo2u	gu4 ren2 xi1 ci2 huang2 he4 lou2
+classical_long	烟花三月下扬州	yān huā sān yuè xià yáng zhōu	yan hua san yue xia yang zhou	ya1n hua1 sa1n yue4 xia4 ya2ng zho1u	yan1 hua1 san1 yue4 xia4 yang2 zhou1
+classical_long	每逢佳节倍思亲	měi féng jiā jié bèi sī qīn	mei feng jia jie bei si qin	me3i fe2ng jia1 jie2 be4i si1 qi1n	mei3 feng2 jia1 jie2 bei4 si1 qin1
+classical_long	遥知兄弟登高处	yáo zhī xiōng dì dēng gāo chù	yao zhi xiong di deng gao chu	ya2o zhi1 xio1ng di4 de1ng ga1o chu4	yao2 zhi1 xiong1 di4 deng1 gao1 chu4
+classical_long	遍插茱萸少一人	biàn chā zhū yú shǎo yī rén	bian cha zhu yu shao yi ren	bia4n cha1 zhu1 yu2 sha3o yi1 re2n	bian4 cha1 zhu1 yu2 shao3 yi1 ren2
+classical_long	清明时节雨纷纷	qīng míng shí jié yǔ fēn fēn	qing ming shi jie yu fen fen	qi1ng mi2ng shi2 jie2 yu3 fe1n fe1n	qing1 ming2 shi2 jie2 yu3 fen1 fen1
+classical_long	借问酒家何处有	jiè wèn jiǔ jiā hé chù yǒu	jie wen jiu jia he chu you	jie4 we4n jiu3 jia1 he2 chu4 yo3u	jie4 wen4 jiu3 jia1 he2 chu4 you3
+classical_long	牧童遥指杏花村	mù tóng yáo zhǐ xìng huā cūn	mu tong yao zhi xing hua cun	mu4 to2ng ya2o zhi3 xi4ng hua1 cu1n	mu4 tong2 yao2 zhi3 xing4 hua1 cun1
+classical_long	千山鸟飞绝	qiān shān niǎo fēi jué	qian shan niao fei jue	qia1n sha1n nia3o fe1i jue2	qian1 shan1 niao3 fei1 jue2
+classical_long	万径人踪灭	wàn jìng rén zōng miè	wan jing ren zong mie	wa4n ji4ng re2n zo1ng mie4	wan4 jing4 ren2 zong1 mie4
+classical_long	孤舟蓑笠翁	gū zhōu suō lì wēng	gu zhou suo li weng	gu1 zho1u suo1 li4 we1ng	gu1 zhou1 suo1 li4 weng1
+classical_long	独钓寒江雪	dú diào hán jiāng xuě	du diao han jiang xue	du2 dia4o ha2n jia1ng xue3	du2 diao4 han2 jiang1 xue3
+classical_long	红豆生南国	hóng dòu shēng nán guó	hong dou sheng nan guo	ho2ng do4u she1ng na2n guo2	hong2 dou4 sheng1 nan2 guo2
+classical_long	春来发几枝	chūn lái fā jǐ zhī	chun lai fa ji zhi	chu1n la2i fa1 ji3 zhi1	chun1 lai2 fa1 ji3 zhi1
+classical_long	愿君多采撷	yuàn jūn duō cǎi xié	yuan jun duo cai xie	yua4n ju1n duo1 ca3i xie2	yuan4 jun1 duo1 cai3 xie2
+classical_long	此物最相思	cǐ wù zuì xiāng sī	ci wu zui xiang si	ci3 wu4 zui4 xia1ng si1	ci3 wu4 zui4 xiang1 si1

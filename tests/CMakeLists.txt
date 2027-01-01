@@ -23,6 +23,7 @@ set(_catch2_src
     ${CMAKE_CURRENT_SOURCE_DIR}/cpp/test_bug_regression.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/cpp/test_new_api.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/cpp/test_accuracy_v2.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/cpp/test_accuracy_matrix.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/cpp/test_boundary_utf8.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/cpp/test_candidates.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/cpp/test_style_convert.cpp
@@ -211,7 +212,10 @@ add_dependencies(Benchmark CopyTestAssets)
 # (`Benchmark --compare <path>`), and --brief keeps this entry's log to one line per case. That is
 # where the benchmark's CI value lives, since a timing assertion is still off the table.
 add_test(NAME BenchmarkSmoke
-    COMMAND Benchmark --brief --json ${CMAKE_BINARY_DIR}/benchmark-report.json)
+    COMMAND ${CMAKE_COMMAND}
+            -DBENCHMARK=$<TARGET_FILE:Benchmark>
+            -DBINARY_DIR=${CMAKE_BINARY_DIR}
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/benchmark_smoke.cmake)
 set_tests_properties(BenchmarkSmoke PROPERTIES WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 
 # ---- C ABI smoke test (compiled as C, not C++) -----------------------------------------------

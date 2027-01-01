@@ -1,0 +1,91 @@
+# Human-adjudicated corrections to the pypinyin 0.55 oracle for curated complex Mandarin items.
+# Each row is one of the 110 initial disagreements that was reviewed against standard Putonghua usage.
+# basis: contract_vToU=documented TONE plain-ü folding; oracle_wrong=pypinyin lexical/context error;
+# explicit_sandhi_mode=library defaults to lexical tones, sandhi is opt-in; neutral_tone_lexicon=
+# standard neutral-tone reading absent from pypinyin 0.55. Columns: basis<TAB>category<TAB>text<TAB>tone<TAB>normal<TAB>tone2_5<TAB>tone3
+contract_vToU	umlaut_finals	略微	lvè wēi	lve wei	lve4 we1i	lve4 wei1
+contract_vToU	umlaut_finals	战略	zhàn lvè	zhan lve	zha4n lve4	zhan4 lve4
+contract_vToU	umlaut_finals	侵略	qīn lvè	qin lve	qi1n lve4	qin1 lve4
+contract_vToU	umlaut_finals	虐待	nvè dài	nve dai	nve4 da4i	nve4 dai4
+contract_vToU	umlaut_finals	疟疾	nvè jí	nve ji	nve4 ji2	nve4 ji2
+contract_vToU	umlaut_finals	肆虐	sì nvè	si nve	si4 nve4	si4 nve4
+contract_vToU	umlaut_finals	略微有点	lvè wēi yǒu diǎn	lve wei you dian	lve4 we1i yo3u dia3n	lve4 wei1 you3 dian3
+contract_vToU	umlaut_finals	战略部署	zhàn lvè bù shǔ	zhan lve bu shu	zha4n lve4 bu4 shu3	zhan4 lve4 bu4 shu3
+contract_vToU	umlaut_finals	侵略战争	qīn lvè zhàn zhēng	qin lve zhan zheng	qi1n lve4 zha4n zhe1ng	qin1 lve4 zhan4 zheng1
+contract_vToU	umlaut_finals	虐待动物	nvè dài dòng wù	nve dai dong wu	nve4 da4i do4ng wu4	nve4 dai4 dong4 wu4
+contract_vToU	umlaut_finals	疟疾防治	nvè jí fáng zhì	nve ji fang zhi	nve4 ji2 fa2ng zhi4	nve4 ji2 fang2 zhi4
+contract_vToU	umlaut_finals	肆虐横行	sì nvè héng xíng	si nve heng xing	si4 nve4 he2ng xi2ng	si4 nve4 heng2 xing2
+contract_vToU	umlaut_finals	略胜一筹	lvè shèng yī chóu	lve sheng yi chou	lve4 she4ng yi1 cho2u	lve4 sheng4 yi1 chou2
+oracle_wrong	polyphone	相片	xiàng piàn	xiang pian	xia4ng pia4n	xiang4 pian4
+oracle_wrong	polyphone	相片留念	xiàng piàn liú niàn	xiang pian liu nian	xia4ng pia4n liu2 nia4n	xiang4 pian4 liu2 nian4
+oracle_wrong	polyphone	朝鲜半岛	cháo xiǎn bàn dǎo	chao xian ban dao	cha2o xia3n ba4n da3o	chao2 xian3 ban4 dao3
+oracle_wrong	polyphone	拾级登楼	shè jí dēng lóu	she ji deng lou	she4 ji2 de1ng lo2u	she4 ji2 deng1 lou2
+oracle_wrong	classical_long	白日依山尽	bái rì yī shān jìn	bai ri yi shan jin	ba2i ri4 yi1 sha1n ji4n	bai2 ri4 yi1 shan1 jin4
+oracle_wrong	classical_long	轻舟已过万重山	qīng zhōu yǐ guò wàn chóng shān	qing zhou yi guo wan chong shan	qi1ng zho1u yi3 guo4 wa4n cho2ng sha1n	qing1 zhou1 yi3 guo4 wan4 chong2 shan1
+oracle_wrong	classical_long	孤帆远影碧空尽	gū fān yuǎn yǐng bì kōng jìn	gu fan yuan ying bi kong jin	gu1 fa1n yua3n yi3ng bi4 ko1ng ji4n	gu1 fan1 yuan3 ying3 bi4 kong1 jin4
+oracle_wrong	classical_long	唯见长江天际流	wéi jiàn cháng jiāng tiān jì liú	wei jian chang jiang tian ji liu	we2i jia4n cha2ng jia1ng tia1n ji4 liu2	wei2 jian4 chang2 jiang1 tian1 ji4 liu2
+oracle_wrong	classical_long	独在异乡为异客	dú zài yì xiāng wéi yì kè	du zai yi xiang wei yi ke	du2 za4i yi4 xia1ng we2i yi4 ke4	du2 zai4 yi4 xiang1 wei2 yi4 ke4
+explicit_sandhi_mode	classical_long	两岸猿声啼不住	liǎng àn yuán shēng tí bù zhù	liang an yuan sheng ti bu zhu	lia3ng a4n yua2n she1ng ti2 bu4 zhu4	liang3 an4 yuan2 sheng1 ti2 bu4 zhu4
+# Deliberately NOT asserted as single-valued goldens (30 of the original 110 disagreements):
+# engine_dictionary_gap (11): 仇敌 种瓜得瓜 尽快完成 宰相肚里 稽首行礼 畜养家禽 什么 时候到了 什么东西 什么呢 汗滴禾下土
+# optional_or_contextual_neutral (7): 太阳 太阳出来 眉毛 眉毛弯弯 刻薄言语 悄悄话 差使任务
+# erhua_spelling_convention (8): 花儿 鸟儿 有点儿 一块儿 玩儿 哪儿 这儿 那儿
+# ambiguous_without_context (3): 朝阳 长城长 便便大腹
+# accepted_variant (1): 谁知盘中餐 (shéi and shuí are both standard)
+neutral_tone_lexicon	polyphone	传说故事	chuán shuō gù shi	chuan shuo gu shi	chua2n shuo1 gu4 shi5	chuan2 shuo1 gu4 shi
+neutral_tone_lexicon	polyphone	供应粮食	gōng yìng liáng shi	gong ying liang shi	go1ng yi4ng lia2ng shi5	gong1 ying4 liang2 shi
+neutral_tone_lexicon	polyphone	便宜货	pián yi huò	pian yi huo	pia2n yi5 huo4	pian2 yi huo4
+neutral_tone_lexicon	polyphone	倔强脾气	jué jiàng pí qi	jue jiang pi qi	jue2 jia4ng pi2 qi5	jue2 jiang4 pi2 qi
+neutral_tone_lexicon	neutral_erhua	哥哥	gē ge	ge ge	ge1 ge5	ge1 ge
+neutral_tone_lexicon	neutral_erhua	喜欢	xǐ huan	xi huan	xi3 hua5n	xi3 huan
+neutral_tone_lexicon	neutral_erhua	喜欢音乐	xǐ huan yīn yuè	xi huan yin yue	xi3 hua5n yi1n yue4	xi3 huan yin1 yue4
+neutral_tone_lexicon	neutral_erhua	嘴巴	zuǐ ba	zui ba	zui3 ba5	zui3 ba
+neutral_tone_lexicon	neutral_erhua	嘴巴张开	zuǐ ba zhāng kāi	zui ba zhang kai	zui3 ba5 zha1ng ka1i	zui3 ba zhang1 kai1
+neutral_tone_lexicon	polyphone	埋怨别人	mán yuàn bié ren	man yuan bie ren	ma2n yua4n bie2 re5n	man2 yuan4 bie2 ren
+neutral_tone_lexicon	polyphone	埋葬过去	mái zàng guò qu	mai zang guo qu	ma2i za4ng guo4 qu5	mai2 zang4 guo4 qu
+neutral_tone_lexicon	neutral_erhua	头发	tóu fa	tou fa	to2u fa5	tou2 fa
+neutral_tone_lexicon	neutral_erhua	头发长长	tóu fa cháng cháng	tou fa chang chang	to2u fa5 cha2ng cha2ng	tou2 fa chang2 chang2
+neutral_tone_lexicon	umlaut_finals	女婿上门	nǚ xu shàng mén	nv xu shang men	nv3 xu5 sha4ng me2n	nv3 xu shang4 men2
+neutral_tone_lexicon	neutral_erhua	奶奶	nǎi nai	nai nai	na3i na5i	nai3 nai
+neutral_tone_lexicon	neutral_erhua	妈妈	mā ma	ma ma	ma1 ma5	ma1 ma
+neutral_tone_lexicon	neutral_erhua	妈妈来	mā ma lái	ma ma lai	ma1 ma5 la2i	ma1 ma lai2
+neutral_tone_lexicon	neutral_erhua	妹妹	mèi mei	mei mei	me4i me5i	mei4 mei
+neutral_tone_lexicon	neutral_erhua	姐姐	jiě jie	jie jie	jie3 jie5	jie3 jie
+neutral_tone_lexicon	polyphone	差事办完	chāi shi bàn wán	chai shi ban wan	cha1i shi5 ba4n wa2n	chai1 shi ban4 wan2
+neutral_tone_lexicon	umlaut_finals	序言部分	xù yán bù fen	xu yan bu fen	xu4 ya2n bu4 fe5n	xu4 yan2 bu4 fen
+neutral_tone_lexicon	polyphone	散步回来	sàn bù huí lai	san bu hui lai	sa4n bu4 hui2 la5i	san4 bu4 hui2 lai
+neutral_tone_lexicon	neutral_erhua	时候	shí hou	shi hou	shi2 ho5u	shi2 hou
+neutral_tone_lexicon	neutral_erhua	明白	míng bai	ming bai	mi2ng ba5i	ming2 bai
+neutral_tone_lexicon	neutral_erhua	月亮	yuè liang	yue liang	yue4 lia5ng	yue4 liang
+neutral_tone_lexicon	neutral_erhua	朋友	péng you	peng you	pe2ng yo5u	peng2 you
+neutral_tone_lexicon	neutral_erhua	朋友们	péng you men	peng you men	pe2ng yo5u me5n	peng2 you men
+neutral_tone_lexicon	neutral_erhua	漂亮	piào liang	piao liang	pia4o lia5ng	piao4 liang
+neutral_tone_lexicon	neutral_erhua	漂亮姑娘	piào liang gū niang	piao liang gu niang	pia4o lia5ng gu1 nia5ng	piao4 liang gu1 niang
+neutral_tone_lexicon	neutral_erhua	爷爷	yé ye	ye ye	ye2 ye5	ye2 ye
+neutral_tone_lexicon	neutral_erhua	爸爸	bà ba	ba ba	ba4 ba5	ba4 ba
+neutral_tone_lexicon	neutral_erhua	爸爸说	bà ba shuō	ba ba shuo	ba4 ba5 shuo1	ba4 ba shuo1
+neutral_tone_lexicon	neutral_erhua	玻璃	bō li	bo li	bo1 li5	bo1 li
+neutral_tone_lexicon	neutral_erhua	玻璃杯	bō li bēi	bo li bei	bo1 li5 be1i	bo1 li bei1
+neutral_tone_lexicon	classical_long	疑是地上霜	yí shì dì shang shuāng	yi shi di shang shuang	yi2 shi4 di4 sha5ng shua1ng	yi2 shi4 di4 shang shuang1
+neutral_tone_lexicon	neutral_erhua	看看	kàn kan	kan kan	ka4n ka5n	kan4 kan
+neutral_tone_lexicon	polyphone	称呼	chēng hu	cheng hu	che1ng hu5	cheng1 hu
+neutral_tone_lexicon	polyphone	称呼方式	chēng hu fāng shì	cheng hu fang shi	che1ng hu5 fa1ng shi4	cheng1 hu fang1 shi4
+neutral_tone_lexicon	polyphone	答应对方	dā ying duì fāng	da ying dui fang	da1 yi5ng dui4 fa1ng	da1 ying dui4 fang1
+neutral_tone_lexicon	neutral_erhua	耳朵	ěr duo	er duo	e3r duo5	er3 duo
+neutral_tone_lexicon	neutral_erhua	耳朵听听	ěr duo tīng tīng	er duo ting ting	e3r duo5 ti1ng ti1ng	er3 duo ting1 ting1
+neutral_tone_lexicon	neutral_erhua	胳膊	gē bo	ge bo	ge1 bo5	ge1 bo
+neutral_tone_lexicon	neutral_erhua	胳膊酸了	gē bo suān le	ge bo suan le	ge1 bo5 sua1n le5	ge1 bo suan1 le
+neutral_tone_lexicon	classical_long	花落知多少	huā luò zhī duō shao	hua luo zhi duo shao	hua1 luo4 zhi1 duo1 sha5o	hua1 luo4 zhi1 duo1 shao
+neutral_tone_lexicon	neutral_erhua	葡萄	pú tao	pu tao	pu2 ta5o	pu2 tao
+neutral_tone_lexicon	neutral_erhua	葡萄干	pú tao gān	pu tao gan	pu2 ta5o ga1n	pu2 tao gan1
+neutral_tone_lexicon	polyphone	薄荷	bò he	bo he	bo4 he5	bo4 he
+neutral_tone_lexicon	polyphone	薄荷糖	bò he táng	bo he tang	bo4 he5 ta2ng	bo4 he tang2
+neutral_tone_lexicon	neutral_erhua	衣服	yī fu	yi fu	yi1 fu5	yi1 fu
+neutral_tone_lexicon	neutral_erhua	认识	rèn shi	ren shi	re4n shi5	ren4 shi
+neutral_tone_lexicon	neutral_erhua	认识你	rèn shi nǐ	ren shi ni	re4n shi5 ni3	ren4 shi ni3
+neutral_tone_lexicon	umlaut_finals	许多朋友	xǔ duō péng you	xu duo peng you	xu3 duo1 pe2ng yo5u	xu3 duo1 peng2 you
+neutral_tone_lexicon	neutral_erhua	说说	shuō shuo	shuo shuo	shuo1 shuo5	shuo1 shuo
+neutral_tone_lexicon	neutral_erhua	豆腐	dòu fu	dou fu	do4u fu5	dou4 fu
+neutral_tone_lexicon	neutral_erhua	豆腐脑	dòu fu nǎo	dou fu nao	do4u fu5 na3o	dou4 fu nao3
+neutral_tone_lexicon	classical_long	路上行人欲断魂	lù shang xíng rén yù duàn hún	lu shang xing ren yu duan hun	lu4 sha5ng xi2ng re2n yu4 dua4n hu2n	lu4 shang xing2 ren2 yu4 duan4 hun2
+neutral_tone_lexicon	polyphone	还是朋友	hái shi péng you	hai shi peng you	ha2i shi5 pe2ng yo5u	hai2 shi peng2 you
