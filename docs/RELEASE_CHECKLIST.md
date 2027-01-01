@@ -12,6 +12,12 @@
   - `release_prep.yml` 已记录 2026-10-30 的两次 dispatch 运行 `40997899480`、`41000190476`；文件头据其记录了当时暴露的缺 pytest、缺生成文件 `version.props`、三机各自打包无法合池等问题及修复。
   - **这些记录不是一次全绿**。workflow 现行输入为 `tag`（必填）与 `pool`（默认开，同一 runner 重打三个 RID 再合池）。
   - 下一版必须在要打标签的**同一棵树**上重跑 `test_runner` 并 `workflow_dispatch` 一次 `release_prep`，把两个结论写回本节；**上一版全绿不覆盖要发的新树，也不臆测外部 Actions 当前状态**。
+- **2027-01-01 `v2.0.1` 实测记录**（tag 指向 `7accc96`）：
+  - `All tests` 在 `7accc96` 上两次 push 运行 `53121688448`、`53121744788` 全部成功，覆盖 Linux/macOS/Windows/MinGW/MinGW32、sanitizers、Python 3.9–3.13、C# 三腿与 Linux 两架构 wheel。
+  - `Release prep` run `53121793229` 第 1 次尝试中 Windows wheel 的构建、成员核对、ABI、绑定与无索引装机冒烟全部成功，仅 `actions/upload-artifact` 网络超时；重试失败作业后第 2 次尝试整体成功。三架构单 RID/池化 nupkg 与三平台 wheel 均已产出并下载核对。
+  - GitHub Release 已发布：<https://github.com/wolfgitpr/cpp-pinyin/releases/tag/v2.0.1>，附件为 CI 的池化 `CppPinyin.nupkg`、Windows wheel、Linux x86_64/aarch64 auditwheel repaired wheel；三份 wheel 的 `twine check` PASS且成员含两份许可证材料。
+  - 本机发布前复验：规范默认配置 CTest 52/52、启用 examples 配置 53/53、Python 148 passed、C# 两 TFM 各 91、`run_all_gates.py --with-build` 22 gates PASS、Windows wheel 在无索引 venv `SMOKE OK`。失败教训：许可证 staging 只在 `bdist_wheel.finalize_options` 运行太晚，清洁 macOS runner 的 wheel 缺两份许可证；已移到 `setup.py` 真正作为 `__main__` 执行时、`setup()` 之前，并加隔离清洁树回归，CI 复跑转绿。
+  - **注册表发布未完成**：`dotnet nuget push` 使用本机已存密钥收到 403（密钥无效、过期或无权限）；本机未配置 PyPI 上传凭据，未执行 `twine upload`。nuget.org 与 PyPI 仍只有 `2.0.0`，本版暂由 GitHub Release 附件分发，待发布负责人更新凭据后按 `RELEASE_RUNBOOK.md` 上传同一批已验证制品。
 - **0c. 出厂测试语料许可仍是 `UNRESOLVED`**（2026-10-27 用户裁决：保留并显著标注）：
   - 四个准确率夹具 `tests/data/verified/{mandarin,cantonese}_{tone,untone}.txt` 的 `#!meta` 中 `license` 为 `UNRESOLVED (audit T-09)`。
   - 它们是测试数据，不进 wheel/nupkg；发版说明若引用准确率，应说明其底层数据许可未定。改变状态只能由人给出许可结论并写回 `#!meta`。
